@@ -76,7 +76,7 @@
 
   let pack = {};   // item id -> true when the user ticked packaging
   try { pack = JSON.parse(sessionStorage.getItem('oms_pack') || '{}'); } catch (e) {}
-  let code = '', lastOrder = null, placing = false, lastStockJson = JSON.stringify([ITEMS, COMBOS, PAGE.gives || []]);
+  let lastOrder = null, placing = false, lastStockJson = JSON.stringify([ITEMS, COMBOS, PAGE.gives || []]);
   const $ = id => document.getElementById(id);
   // the sticky summary starts right below the header (header height goes into a CSS variable)
   const setHdr = () => { const h = document.querySelector('.topbar'); if (h) document.documentElement.style.setProperty('--hdr', h.offsetHeight + 'px'); };
@@ -109,6 +109,8 @@
     if (delta > 0 && n > i.stock) return toast(t('js.only_n', {name: i.name, n: i.stock}), 'error');
     n = Math.min(999, n);
     if (n <= 0) { delete cart[id]; delete pack[id]; } else cart[id] = n;
+    if (!Object.keys(cart).length) lastTry = null;   // emptied: what comes now is another customer, never the order whose answer was lost (else two customers get one code)
+    if (shownCode) setCode('');                      // the next customer started: the code of the customer before goes away
     save(); render();
   }
 
@@ -227,10 +229,10 @@
     } catch (e) { /* network issue: try again on the next poll */ }
   }
 
-  async function newCode() {
-    try { setCode((await get(API + '?action=new_code')).code); } catch (e) { toast(e.message, 'error'); }
-  }
-  function setCode(c) { code = c; el.code.textContent = c; qr(el.qr, c, 96); }
+  // Only the code of an order that is really PLACED is shown, until the next cart is started. (The code of the NEXT order used to stand here right after placing: a customer who took a photo
+  // of the screen had the next customer's code, and that one was "already delivered" at his first scan.)
+  let shownCode = '';
+  function setCode(c) { shownCode = c; el.code.textContent = c || '······'; if (c) qr(el.qr, c, 96); else { el.qr.innerHTML = ''; delete el.qr.dataset.qrText; } }
 
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
@@ -256,16 +258,16 @@
     try {
       const body = {payment, items: lines, combos, give: gv.build(), pack: Object.keys(pack).filter(k => cart[k])}, sig = JSON.stringify(body);
       if (!lastTry || lastTry.sig !== sig) lastTry = {sig, rid: newRid()};
-      const r = await postSafe(API + '?action=place', {...body, code, rid: lastTry.rid});
-      lastTry = null; code = ''; el.code.textContent = '…'; el.qr.innerHTML = '';   // this code is used: never show it for the next customer
-      lastOrder = r.order;
+      const r = await postSafe(API + '?action=place', {...body, rid: lastTry.rid});
+      lastTry = null;
+      lastOrder = r.order; setCode(lastOrder.code);   // the same code as on the printed coupon
       cart = {}; pack = {}; cc = {}; gv.clear(); save();
       el.print.disabled = false;
       el.placed.hidden = false;
       el.placed.innerHTML = t('js.placed', {code: esc(lastOrder.code), amount: money(lastOrder.total_amount), pay: t('pay.' + lastOrder.payment)});
       toast(t('js.placed_toast'), 'success');
       placing = false;
-      await Promise.all([refreshStock(false), newCode()]);   // show the decreased stock immediately
+      await refreshStock(false);   // show the decreased stock immediately
       render();
     } catch (e) {
       toast(e.message, 'error');
@@ -281,7 +283,6 @@
   el.print.addEventListener('click', () => { if (lastOrder && !el.print.disabled) { el.print.disabled = true; printReceipt(lastOrder); } });   // one print per order: the button goes OFF after the click, the next order switches it ON again
 
   render();
-  newCode();
   setTimeout(() => setInterval(() => { if (!placing && !lastTry && !document.hidden) refreshStock(); }, 8000), Math.random() * 8000);   // random start: all cashiers do not ask in the same second (the gap stays 8 s)
   document.addEventListener('visibilitychange', () => { if (!placing && !lastTry && !document.hidden) refreshStock(); });
 })();

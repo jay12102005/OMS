@@ -208,6 +208,8 @@ function stall_barcode_items_sql(string $extra = '', string $cat = 'nasta'): str
  * Category ON  = the items are managed by the godown: a stall admin must ORDER their stock (item switches are shown, all ON by default).
  * Category OFF (or one item OFF) = the stall admin adds the stock to his own stall directly. Stored per event in event_settings. */
 function gd_list(string $k): array { $v = (string)setting_get($k, ''); return $v === '' ? [] : array_values(array_filter(explode(',', $v), fn($x) => $x !== '')); }
+/** Settings > Godown reset: ON (default, as always) = the Godown admin can NOT add stock to the godown (only the super admin does); OFF = he can add it on his Stock page */
+function gd_add_locked(): bool { return setting_get('gd_add_lock', '1') !== '0'; }
 function gd_cat_on(string $c): bool { return !in_array($c, gd_list('gd_cat_off'), true); }
 function gd_item_on(int $id, string $c): bool { return gd_cat_on($c) && !in_array((string)$id, gd_list('gd_item_off'), true); }
 function gd_set_cat(string $c, bool $on, array $itemIds = []): void {

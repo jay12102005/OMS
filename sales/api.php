@@ -22,9 +22,10 @@ try {
         $status = $_GET['status'] ?? 'open';
         $q = trim($_GET['q'] ?? '');
         // orders of ANY stall that contain items assigned to this seller
-        $where = seller_scope_sql($status === 'open'); $params = [$me['id']];
+        $day = $status !== 'open' && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['day'] ?? '')) ? (string)$_GET['day'] : business_date();   // both lists show one business day: Pending = today, All orders = the picked day
+        $where = seller_day_scope_sql($pdo, (int)$me['id'], $day, $status === 'open'); $params = [];
         if ($q !== '') { $where .= ' AND (LOWER(o.order_code) LIKE ? OR u.name LIKE ?' . (ogrp_ready() ? ' OR (o.group_id IS NOT NULL AND o.group_id IN (SELECT g.group_id FROM orders g WHERE LOWER(g.order_code) LIKE ?))' : '') . ')'; $params[] = '%' . strtolower($q) . '%'; $params[] = '%' . $q . '%'; if (ogrp_ready()) $params[] = '%' . strtolower($q) . '%'; }   // (the event filter is inside seller_scope_sql)
-        if ($status !== 'open') { $day = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['day'] ?? '')) ? (string)$_GET['day'] : business_date(); [$d1, $d2] = day_window($day); $where .= ' AND o.created_at >= ? AND o.created_at < ?'; $params[] = $d1; $params[] = $d2; }   // All orders: one day (today by default)
+        if ($status !== 'open') { [$d1, $d2] = day_window($day); $where .= ' AND o.created_at >= ? AND o.created_at < ?'; $params[] = $d1; $params[] = $d2; }   // All orders: one day (today by default)
         else { $where .= ' AND o.created_at >= ?'; $params[] = today_start(); }   // Pending: only today's coupons (a new day starts new); an older one is found by its code or in All orders with its date
         $limit = max(20, min(500, (int)($_GET['limit'] ?? 100)));
         $c = $pdo->prepare("SELECT COUNT(*) FROM orders o JOIN users u ON u.id = o.user_id WHERE $where"); $c->execute($params);

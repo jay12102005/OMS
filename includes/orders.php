@@ -12,6 +12,18 @@ function seller_scope_sql(bool $pendingOnly = false): string {
     return order_event_sql('o') . $open . suspect_not_order_sql('o') . ' AND EXISTS (SELECT 1 FROM (SELECT ? AS sid) p JOIN order_items sx ON sx.order_id = o.id WHERE ' . eff_seller_sql('sx.item_id', biz_day_sql('o.created_at'), 'p.sid') . seller_stall_sql('o.stall_id', 'p.sid')
          . ($pendingOnly ? (order_items_has_is_open() ? ' AND sx.is_open = 1' : ' AND sx.delivered_qty < sx.qty') : '') . ')';
 }
+/** The same rule as seller_scope_sql() for the orders of ONE business day (the counter's lists): the items this seller has on that day are looked up once,
+ *  so the database does not have to work them out again for every order (with 20000 orders a day that took seconds). No placeholders. */
+function seller_day_scope_sql(PDO $pdo, int $sellerId, string $day, bool $pendingOnly = false): string {
+    $q = $pdo->prepare('SELECT i.id FROM (SELECT ? AS sid) p JOIN items i ON i.event_id = ' . (int)ev() . ' WHERE ' . eff_seller_sql('i.id', '?', 'p.sid'));
+    $q->execute(array_merge([$sellerId], array_fill(0, substr_count(eff_seller_sql('i.id', '?', 'p.sid'), '?'), $day)));
+    $ids = implode(',', array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN))) ?: '0';
+    $own = order_cross_on() ? '' : ' AND o.stall_id = (SELECT us.stall_id FROM users us WHERE us.id = ' . $sellerId . ')';
+    $open = !$pendingOnly ? '' : (order_items_has_is_open() ? ' AND sx.is_open = 1' : ' AND sx.delivered_qty < sx.qty');
+    return order_event_sql('o') . suspect_not_order_sql('o') . $own . ($pendingOnly
+        ? " AND o.id IN (SELECT sx.order_id FROM order_items sx WHERE sx.item_id IN ($ids)$open)"
+        : " AND EXISTS (SELECT 1 FROM order_items sx WHERE sx.order_id = o.id AND sx.item_id IN ($ids))");
+}
 function order_items_has_is_open(): bool {
     static $has = null;
     if ($has === null) { try { $has = schema_has("SHOW COLUMNS FROM order_items LIKE 'is_open'"); } catch (Throwable $e) { $has = false; } }
@@ -85,6 +97,12 @@ function fetch_orders(PDO $pdo, string $where = '1=1', array $params = [], strin
     }
     $cps = [];   // free coupons given on each order (Book stall)
     if (fcoupon_ready()) { $q = $pdo->prepare("SELECT order_id, coupon_name, combo_name FROM order_coupons WHERE order_id IN ($ph) ORDER BY id"); $q->execute($ids); foreach ($q->fetchAll() as $c) $cps[(int)$c['order_id']][] = ['name' => $c['coupon_name'], 'combo' => $c['combo_name']]; }
+    // a seller's part of a combined cart carries the code that is PRINTED on the coupon (the one of the first part), not its own hidden code
+    $vis = [];
+    if ($sellerId !== null) {
+        $gids = array_values(array_unique(array_filter(array_map(fn($r) => (int)($r['group_id'] ?? 0), $rows))));
+        if ($gids) { $q = $pdo->prepare('SELECT id, order_code FROM orders WHERE id IN (' . implode(',', array_fill(0, count($gids), '?')) . ')'); $q->execute($gids); $vis = array_column($q->fetchAll(), 'order_code', 'id'); }
+    }
     $out = [];
     foreach ($rows as $o) {
         $items = []; $tq = 0; $td = 0; $tw = 0.0; $ta = 0.0;
@@ -99,7 +117,7 @@ function fetch_orders(PDO $pdo, string $where = '1=1', array $params = [], strin
             ];
         }
         $out[] = [
-            'id' => (int)$o['id'], 'stall_name' => (string)($stN[(int)$o['stall_id']] ?? ''), 'barcode' => (cat_mode((string)($o['category'] ?? '')) === 'barcode'), 'code' => $o['order_code'], 'customer' => $o['customer'], 'username' => $o['username'], 'payment' => $o['payment_method'],
+            'id' => (int)$o['id'], 'stall_name' => (string)($stN[(int)$o['stall_id']] ?? ''), 'barcode' => (cat_mode((string)($o['category'] ?? '')) === 'barcode'), 'code' => $vis[(int)($o['group_id'] ?? 0)] ?? $o['order_code'], 'customer' => $o['customer'], 'username' => $o['username'], 'payment' => $o['payment_method'],
             'total_qty' => $sellerId !== null ? $tq : (int)$o['total_qty'], 'total_weight' => $sellerId !== null ? $tw : (float)$o['total_weight'], 'total_amount' => $sellerId !== null ? $ta : (float)$o['total_amount'],
             'group' => (int)($o['group_id'] ?? 0), 'created_at' => $o['created_at'], 'created_label' => fmt_dt(strtotime($o['created_at'])),
             'refunded' => (float)($o['refund_total'] ?? 0),

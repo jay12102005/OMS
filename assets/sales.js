@@ -229,7 +229,8 @@
     e.preventDefault();
     const code = $('manualCode').value.trim();
     if (!code) return;
-    await openOrder(code); $('manualCode').value = '';
+    $('manualCode').value = '';   // empty at once: a code typed / scanned while the answer is on the way is a new one (it used to open the old order again)
+    await openOrder(code);
   });
   scanModal.querySelector('[data-close]').addEventListener('click', closeScan);
   scanModal.addEventListener('click', e => { if (e.target === scanModal) closeScan(); });

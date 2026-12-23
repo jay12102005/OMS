@@ -49,7 +49,7 @@ function matrix_view_chips(string $sel, string $extra): string {
 /** Unsold / Suspected view: the open packets item by item (qty + amount) for the picked stalls, days and category */
 function render_flow_view(PDO $pdo, array $m, array $stallIds, string $view, int $itemId = 0): void {
     $oCat = cat_exact_sql('o.category', (string)($m['cat'] ?? ''));
-    $fl = stall_item_flow($pdo, $stallIds, $m['from'], $m['to'], $itemId, $oCat);
+    $fl = stall_item_flow($pdo, $stallIds, $m['from'], $m['to'], $itemId, $oCat, true);
     $k = $view === 'susp' ? 'susp' : 'unsold'; $ak = $view === 'susp' ? 'susp_amt' : 'uns_amt';
     $nm = []; foreach ($pdo->query('SELECT id, name FROM items WHERE event_id = ' . ev())->fetchAll() as $r) $nm[(int)$r['id']] = $r['name'];
     $rows = []; $tq = 0; $ta = 0.0; $tp = 0.0;
@@ -87,11 +87,11 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
     $colExpr = $byDate ? "DATE(DATE_SUB(d.delivered_at, INTERVAL $H HOUR))" : 'o.stall_id';
     $bk = function_exists('is_book') && is_book() && function_exists('disc_ready') && disc_ready() && $src === 'orders';   // Satsang Sahitya Store: the sheet shows the ORIGINAL price; the discount (item + combo) is one line below
     $net = '(oi.price - oi.pack_charge)'; $lst = $bk ? "(CASE WHEN COALESCE(oi.list_price, 0) > 0 THEN oi.list_price ELSE $net END)" : $net;
-    $st = $pdo->prepare("SELECT oi.item_id, MAX(oi.item_name) nm, $colExpr sid, SUM(d.qty) q, SUM(d.qty * $lst) amt, SUM(d.qty * ($lst - $net)) dsc, SUM(d.qty * oi.pack_charge) pack
+    $st = $pdo->prepare("SELECT oi.item_id, $colExpr sid, SUM(d.qty) q, SUM(d.qty * $lst) amt, " . ($bk ? "SUM(d.qty * ($lst - $net))" : '0') . " dsc, SUM(d.qty * oi.pack_charge) pack
         FROM deliveries d JOIN order_items oi ON oi.id = d.order_item_id JOIN orders o ON o.id = oi.order_id
         WHERE o.stall_id IN ($in) AND " . $day('d.delivered_at') . $oCat . ($itemId ? ' AND oi.item_id = ' . $itemId : '') . $cfilter . " GROUP BY oi.item_id, $colExpr");
     $st->execute(array_merge($stallIds, [$from, $to]));
-    $sold = []; $names = []; $packTotal = 0.0; $dayAmt = [];
+    $sold = []; $packTotal = 0.0; $dayAmt = [];
     $godown = $src === 'godown';
     if ($godown) {   // stock given from the godown: first assign (by its date) + dispatched stock orders (by business day of the dispatch)
         $gi = $itemId ? ' AND %s = ' . $itemId : '';
@@ -109,7 +109,7 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
     foreach ($godown ? [] : $st->fetchAll() as $r) {
         $k = (int)$r['item_id']; $ck = $byDate ? (string)$r['sid'] : (int)$r['sid'];
         $sold[$k][$ck] = ['q' => (int)$r['q'], 'amt' => (float)$r['amt']]; $discTotal = ($discTotal ?? 0.0) + (float)$r['dsc'];
-        $names[$k] = $r['nm']; $packTotal += (float)$r['pack'];
+        $packTotal += (float)$r['pack'];
         if ($byDate) $dayAmt[$ck] = ($dayAmt[$ck] ?? 0.0) + (float)$r['amt'];
     }
     $csplit = [];   // item id => [qty in combo, qty without combo]
@@ -160,17 +160,17 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
         if (function_exists('direct_ready') && direct_ready()) { $dq = $pdo->prepare("SELECT COALESCE(SUM(cash_amount + online_amount), 0) FROM direct_collections WHERE $w" . ($cat === '' ? '' : ' AND category = ' . $pdo->quote($cat))); $dq->execute($p); $cash = round($cash + (float)$dq->fetchColumn(), 2); }
     }
 
-    $u = $pdo->prepare("SELECT COALESCE(SUM((oi.qty - oi.delivered_qty) * (oi.price - oi.pack_charge)), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id
-        WHERE o.stall_id IN ($in) AND " . $day('o.created_at') . $oCat . ' AND NOT ' . suspect_is_sql('o'));   // a suspected coupon is counted under "Suspected", not as unsold
+    require_once __DIR__ . '/orders.php';   // order_items_has_is_open()
+    $isOpen = order_items_has_is_open() ? ' AND oi.is_open = 1' : '';   // only the open lines have undelivered packets: they are found through their index, not by reading every order of the period
+    $u = $pdo->prepare("SELECT COALESCE(SUM((oi.qty - oi.delivered_qty) * (oi.price - oi.pack_charge)), 0) a, COALESCE(SUM((oi.qty - oi.delivered_qty) * oi.pack_charge), 0) p FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        WHERE o.stall_id IN ($in) AND " . $day('o.created_at') . $oCat . $isOpen . ' AND NOT ' . suspect_is_sql('o'));   // a suspected coupon is counted under "Suspected", not as unsold
     $u->execute(array_merge($stallIds, [$from, $to]));
-    $up = $pdo->prepare("SELECT COALESCE(SUM((oi.qty - oi.delivered_qty) * oi.pack_charge), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id
-        WHERE o.stall_id IN ($in) AND " . $day('o.created_at') . $oCat . ' AND NOT ' . suspect_is_sql('o'));   // packing charge of the same undelivered packets
-    $up->execute(array_merge($stallIds, [$from, $to]));
+    $uns = $u->fetch();   // value and packing charge of the same undelivered packets
     return ['cat' => $cat, 'mode' => $mode, 'src' => $src, 'bk' => $bk, 'disc' => $disc, 'ctype' => $ctype, 'split' => $split, 'filtered' => ($itemId > 0 || $godown || in_array($ctype, ['combo', 'nocombo'], true)), 'stall_names' => implode(', ', array_column($realStalls, 'name')),
             'colhead' => $byDate ? (count($realStalls) === 1 ? $realStalls[0]['name'] : t('mx.all_stalls')) : t('common.stall'),
             'daytot' => array_map(fn($v) => round($v, 2), $dayAmt),
             'stalls' => $stalls, 'items' => $items, 'sub' => $sub, 'refund' => $refund, 'pack' => $pack, 'total' => $total, 'cash' => $cash, 'combined' => $combined,
-            'diff' => round($cash - $total, 2), 'grand' => $cash, 'unsold' => round((float)$u->fetchColumn(), 2), 'unsold_pack' => round((float)$up->fetchColumn(), 2), 'susp' => suspect_on() ? suspect_summary($pdo, $stallIds, $from, $to, $oCat) : null,
+            'diff' => round($cash - $total, 2), 'grand' => $cash, 'unsold' => round((float)$uns['a'], 2), 'unsold_pack' => round((float)$uns['p'], 2), 'susp' => suspect_on() ? suspect_summary($pdo, $stallIds, $from, $to, $oCat) : null,
             'iflow' => ($itemId > 0 && !$godown) ? (stall_item_flow($pdo, $stallIds, $from, $to, $itemId, $oCat)[$itemId] ?? ['sold' => 0, 'unsold' => 0, 'uns_amt' => 0.0, 'uns_pack' => 0.0, 'susp' => 0, 'susp_amt' => 0.0]) : null, 'ipack' => round($packTotal, 2), 'from' => $from, 'to' => $to];
 }
 

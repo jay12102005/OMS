@@ -940,3 +940,10 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS actual_price DECIMAL(10,2) NULL DEFAU
 
 -- 82. REJECT a stock order (Godown admin, Stock orders > Pending): the order gets the status 'rejected' (who / when is kept in dispatched_by / dispatched_at). The stall admin sees it as Rejected.
 ALTER TABLE stock_orders MODIFY status ENUM('pending','dispatched','rejected') NOT NULL DEFAULT 'pending';
+
+
+-- 83. SPEED with many orders in one day (20000 and more): a coupon is found by its code without reading every order, and the reports read only the small index.
+--     Only indexes: no data is changed. (After this the old idx_order / idx_item are still there and do no harm.)
+ALTER TABLE orders      ADD INDEX IF NOT EXISTS k_order_code (order_code);
+ALTER TABLE order_items ADD INDEX IF NOT EXISTS k_oi_report (order_id, item_id, qty, delivered_qty, price, pack_charge);
+ALTER TABLE deliveries  ADD INDEX IF NOT EXISTS k_del_report (order_item_id, delivered_at, qty);

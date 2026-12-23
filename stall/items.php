@@ -135,10 +135,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $up = $pdo->prepare('INSERT IGNORE INTO stall_items (item_id, stall_id, stock) VALUES (?,?,0)');   // every stall has a stock row; its stock comes only from dispatched stock orders
                 foreach ($stalls as $s) $up->execute([$id, (int)$s['id']]);
-                if ($wasEdit) {   // EDIT: the number written is the new godown stock (100 -> 50 written = 50); an empty box leaves the stock as it is
-                    if ($gIn !== '') {
+                if ($wasEdit) {   // EDIT: the number written is the new godown stock (100 -> 50 written = 50); an empty box or an unchanged number leaves the stock as it is
+                    // godown_was = the stock the form showed when it was opened. Stock may have moved since then (orders of the stalls, stock added by the Godown admin):
+                    // only the DIFFERENCE typed by the admin is applied, so saving e.g. a new price never brings an old stock number back
+                    $gWas = trim((string)($_POST['godown_was'] ?? '')); $gKey = (string)($_POST['godown_key'] ?? ''); $gOnce = in_array($gKey, $_SESSION['gdw_keys'] ?? [], true);
+                    $_SESSION['gdw_keys'] = array_values(array_diff($_SESSION['gdw_keys'] ?? [], [$gKey]));   // one-time key: a double click can not apply the difference twice
+                    if ($gOnce && $gIn !== '' && preg_match('/^-?\d{1,9}$/', $gWas) && (int)$gIn !== (int)$gWas) {
                         $cur = $pdo->prepare('SELECT warehouse_stock FROM items WHERE id = ? AND event_id = ? AND stock_only = 0 FOR UPDATE'); $cur->execute([$id, ev()]); $was = (int)$cur->fetchColumn();
-                        if ($was !== (int)$gIn) { $pdo->prepare('UPDATE items SET warehouse_stock = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([(int)$gIn, $id, ev()]); $stockMsg = t('items.stock_set', ['new' => number_format((int)$gIn), 'old' => number_format($was)]); }
+                        $gNew = max(0, $was + (int)$gIn - (int)$gWas);
+                        if ($was !== $gNew) { $pdo->prepare('UPDATE items SET warehouse_stock = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([$gNew, $id, ev()]); $stockMsg = t('items.stock_set', ['new' => number_format($gNew), 'old' => number_format($was)]); }
                     }
                 } elseif ($gIn !== '' && (int)$gIn > 0) $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([(int)$gIn, $id, ev()]);   // NEW item: its first godown stock
                 $pdo->commit(); if ($stockMsg !== '') flash($stockMsg);
@@ -525,7 +530,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
     <p class="muted small"><?= e(t('items.pred_note')) ?></p>
     <?php endif; ?>
     <?php if ($edit): ?>
-    <label class="field"><span><?= e(t('items.f_godown_set')) ?></span><input type="number" name="godown" min="0" step="1" inputmode="numeric" value="<?= (int)$edit['warehouse_stock'] ?>" placeholder="0"></label>
+    <label class="field"><span><?= e(t('items.f_godown_set')) ?></span><input type="number" name="godown" min="0" step="1" inputmode="numeric" value="<?= (int)$edit['warehouse_stock'] ?>" placeholder="0"><input type="hidden" name="godown_was" value="<?= (int)$edit['warehouse_stock'] ?>"><?php $gKey = bin2hex(random_bytes(8)); $_SESSION['gdw_keys'] = array_slice(array_merge($_SESSION['gdw_keys'] ?? [], [$gKey]), -20); ?><input type="hidden" name="godown_key" value="<?= e($gKey) ?>"></label>
     <p class="muted small"><?= e(t('items.godown_note_set')) ?></p>
     <?php else: ?>
     <label class="field"><span><?= e(t('items.f_godown')) ?></span><input type="number" name="godown" min="0" step="1" inputmode="numeric" value="" placeholder="0"></label>

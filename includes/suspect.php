@@ -18,9 +18,10 @@ function suspect_on(): bool { return suspect_ready() && setting_get('suspect_on'
 function suspect_minutes(): int { return max(0, min(14 * 24 * 60, (int)setting_get('suspect_min', '180'))); }
 /** Flow of every item of the orders taken in the given stalls: sold (delivered), unsold (coupon given, not delivered yet) and suspected (the same, but the coupon is suspected) packets with amounts.
  *  $from/$to (business dates) limit it to the orders of those days; '' = the whole event. Returns item id => [sold, unsold, uns_amt, uns_pack, susp, susp_amt]. */
-function stall_item_flow(PDO $pdo, array $stallIds, string $from = '', string $to = '', int $itemId = 0, string $oCat = ''): array {
+function stall_item_flow(PDO $pdo, array $stallIds, string $from = '', string $to = '', int $itemId = 0, string $oCat = '', bool $openOnly = false): array {
     $stallIds = array_values(array_unique(array_map('intval', $stallIds)));
     if (!$stallIds) return [];
+    require_once __DIR__ . '/orders.php'; if ($openOnly && order_items_has_is_open()) $oCat .= ' AND oi.is_open = 1';   // only unsold / suspected are wanted: the delivered lines are not read
     $in = implode(',', $stallIds); $H = (int)DAY_ROLLOVER_HOUR; $sus = suspect_is_sql('o'); $par = [];
     $w = "o.stall_id IN ($in)" . $oCat . ($itemId ? ' AND oi.item_id = ' . (int)$itemId : '');
     if ($from !== '') { $w .= " AND o.created_at >= DATE_ADD(?, INTERVAL $H HOUR) AND o.created_at < DATE_ADD(?, INTERVAL " . (24 + $H) . ' HOUR)'; $par = [$from, $to]; }

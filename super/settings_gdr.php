@@ -7,7 +7,10 @@ $me = require_login(['super_admin']);
 $pdo = db(); $ready = app_settings_ready() && gdr_ready() && carry_ready();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify(); $a = (string)($_POST['action'] ?? '');
-    if (!$ready) flash(t('cset.err_sql'), 'error');
+    if ($a === 'gd_lock' && app_settings_ready()) {   // the button sends the wanted state, so a double click does not switch it back
+        $on = (string)($_POST['on'] ?? '1') !== '0'; setting_set('gd_add_lock', $on ? '1' : '0'); flash(t($on ? 'gdl.on_done' : 'gdl.off_done'));
+    }
+    elseif (!$ready) flash(t('cset.err_sql'), 'error');
     elseif ($a === 'gdr_save') {
         $cats = array_values(array_filter((array)($_POST['cats'] ?? []), fn($c) => is_string($c) && cat_valid($c)));
         $t1 = trim((string)($_POST['t1'] ?? '')); $t2 = trim((string)($_POST['t2'] ?? '')); $t3 = trim((string)($_POST['t3'] ?? ''));
@@ -25,6 +28,13 @@ render_header(t('set.gdr'), 'settings');
 settings_tabs('gdr');
 ?>
 <h1 class="page-title">↩️ <?= e(t('set.gdr')) ?></h1>
+<?php if (app_settings_ready()): $lk = gd_add_locked(); ?>
+<section class="card">
+  <h2 class="gd-head"><span>🔒 <?= e(t('gdl.title')) ?></span>
+    <form method="post" class="gd-sw"><?= csrf_field() ?><input type="hidden" name="action" value="gd_lock"><input type="hidden" name="on" value="<?= $lk ? '0' : '1' ?>"><button class="gd-btn <?= $lk ? 'on' : 'off' ?>"><i></i><span><?= e(t($lk ? 'gd.on' : 'gd.off')) ?></span></button></form></h2>
+  <p class="muted small"><?= e(t('gdl.note')) ?></p>
+</section>
+<?php endif; ?>
 <?php if (!$ready): ?><section class="card"><p class="empty"><?= e(t('cset.err_sql')) ?> (upgrade.sql 77)</p></section><?php else: ?>
 <section class="card">
   <p class="muted"><?= e(t('gdr.note')) ?></p>
