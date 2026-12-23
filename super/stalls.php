@@ -76,12 +76,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->prepare('UPDATE stall_categories SET off_pending = 0, serving_on = ? WHERE stall_id = ? AND cat_key = ?')->execute([cat_mode($c) === 'barcode' ? 0 : 1, $sid, $c]);
                         flash(t('scs.pend_cancel', ['stall' => $stall['name'], 'cat' => cat_name($c)]));
                     } elseif ($hadToday) {   // there is cash of today: first stop the orders, the cash side stays as it is until it is collected and tally (button "Close")
-                        $n = seller_off_finalize($pdo, $sid, $c);
                         $pdo->prepare('UPDATE stall_categories SET off_pending = 1, serving_on = 0 WHERE stall_id = ? AND cat_key = ?')->execute([$sid, $c]);
+                        $n = seller_off_finalize($pdo, $sid, $c);
                         flash(t('scs.pend_set', ['stall' => $stall['name'], 'cat' => cat_name($c), 'n' => $n]));
                     } elseif ($fl['cash']) {   // category OFF: Serving goes OFF with it, the lines still waiting for a seller are closed as delivered
-                        $n = seller_off_finalize($pdo, $sid, $c);
                         $pdo->prepare('UPDATE stall_categories SET cash_on = 0, serving_on = 0' . (scs_pending_ready() ? ', off_pending = 0' : '') . ' WHERE stall_id = ? AND cat_key = ?')->execute([$sid, $c]);
+                        $n = seller_off_finalize($pdo, $sid, $c);
                         flash(t('scs.cat_off', ['stall' => $stall['name'], 'cat' => cat_name($c), 'n' => $n]));
                     } else {
                         $pdo->prepare('UPDATE stall_categories SET cash_on = 1, serving_on = ? WHERE stall_id = ? AND cat_key = ?')->execute([cat_mode($c) === 'barcode' ? 0 : 1, $sid, $c]);   // Serving comes ON with the category (else every coupon would be closed as delivered at once)
@@ -90,8 +90,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif (!$fl['cash']) {
                     flash(t('scs.err_serving_cat'), 'error');
                 } elseif ($fl['serving']) {
-                    $n = seller_off_finalize($pdo, $sid, $c);
                     $pdo->prepare('UPDATE stall_categories SET serving_on = 0 WHERE stall_id = ? AND cat_key = ?')->execute([$sid, $c]);
+                    $n = seller_off_finalize($pdo, $sid, $c);
                     flash(t('sro.now_off', ['n' => $n]));
                 } else {
                     $pdo->prepare('UPDATE stall_categories SET serving_on = 1 WHERE stall_id = ? AND cat_key = ?')->execute([$sid, $c]);

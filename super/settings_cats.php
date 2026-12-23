@@ -44,7 +44,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             elseif ($name !== '' && $dupName($name, $c)) flash(t('cset.err_dup'), 'error');
             else {
                 $pdo->prepare('UPDATE categories SET name = ?, icon = ? WHERE event_id = ? AND cat_key = ?')->execute([$name !== '' ? $name : null, $icon !== '' ? $icon : null, ev(), $c]);
+                $wasBar = cat_mode($c) === 'barcode';
                 if (catmode_ready()) $pdo->prepare('UPDATE categories SET order_mode = ? WHERE event_id = ? AND cat_key = ?')->execute([$modeIn, ev(), $c]);
+                // Barcode has no Serving (its switch is OFF). Back to Scan & Delivery: Serving comes ON again, else every new coupon would be closed as delivered at once
+                if ($wasBar && $modeIn === 'scan' && scs_ready()) $pdo->prepare('UPDATE stall_categories sc JOIN stalls s ON s.id = sc.stall_id SET sc.serving_on = 1 WHERE s.event_id = ? AND sc.cat_key = ? AND sc.cash_on = 1' . (scs_pending_ready() ? ' AND sc.off_pending = 0' : ''))->execute([ev(), $c]);
                 flash(t('cset.renamed'));
             }
         }

@@ -65,7 +65,11 @@ const OMS = (() => {
 
   // Print: 1) the order summary (all items, totals), 2) then ONLY a QR per ordered item, each on its own page.
   // An item with quantity 3 is ONE QR; 3 different items = 3 QR pages. The QR holds the order ID, which is written under it.
-  function printReceipt(o) {
+  // One coupon at a time: the next one is drawn only after the one before it went to the printer. (Two prints close together on a slow network used to print
+  // the second coupon twice and the first one never: two customers with one code, and the later one was "already delivered" at his first scan.)
+  let printQ = Promise.resolve();
+  function printReceipt(o) { return printQ = printQ.then(() => printOne(o)).catch(() => {}); }
+  const printOne = o => new Promise(finished => {
     const rc = document.getElementById('receipt');
     const dnote = i => (i.disc > 0 ? ' · ' + (i.combo ? '🎁 ' + esc(i.combo) + ' ' : '') + '−' + (+i.disc) + '%' : '');   // Book: only the discount %
     const gross = i => (i.list != null && i.list > 0 && i.disc > 0) ? Math.round((i.list + (i.pack || 0)) * 100) / 100 : i.price;   // Book: the ORIGINAL price of one piece (before the discount, packing included); the slip shows this, never the discounted one
@@ -111,9 +115,9 @@ const OMS = (() => {
     rc.innerHTML = summary + cpSlips + (o.barcode ? (bk ? '' : oneQr) : qrs);
     rc.querySelectorAll('.rc-qrbox').forEach(b => qr(b, o.code, 96));
     const fi = rc.querySelector('.rc-fssai img');   // print once the small FSSAI picture is there (or after 1.5 s at the latest)
-    let done = false; const go = async () => { if (done) return; done = true; if (await libReady('QRCode')) await new Promise(r => setTimeout(r, 120)); window.print(); };   // never prints before the QR codes are drawn
+    let done = false; const go = async () => { if (done) return; done = true; if (await libReady('QRCode')) await new Promise(r => setTimeout(r, 120)); const sent = new Promise(r => { addEventListener('afterprint', r, {once: true}); setTimeout(r, 3000); }); try { window.print(); await sent; } finally { finished(); } };   // never prints before the QR codes are drawn
     if (fi && !fi.complete) { fi.addEventListener('load', () => setTimeout(go, 150)); fi.addEventListener('error', go); setTimeout(go, 1500); } else setTimeout(go, 250);
-  }
+  });
 
   // phone cards: total rows get the column names too (copied from the table head)
   document.querySelectorAll('table.rtable').forEach(tb => {

@@ -149,18 +149,21 @@ function serving_counter_has(PDO $pdo, int $sid, int $itemId): bool {
     foreach ($q->fetchAll() as $u) if (seller_role_on((int)$u['stall_id'], user_category((int)$u['id']))) return true;
     return false;
 }
-/** Serving switched OFF for one stall + category ($sid 0 = every stall of the event; $cat '' = every category): every line still waiting for a seller is closed as delivered on the day of its order (stock of the stall goes down). Returns the number of lines closed. */
+/** Serving switched OFF for one stall + category ($sid 0 = every stall of the event; $cat '' = every category): every line still waiting for a seller is closed as delivered on the day of its order (stock of the stall goes down). Returns the number of lines closed.
+ *  Call it AFTER the switch is saved: a coupon of today that another working counter can still give stays waiting (the same rule as when a coupon is made). */
 function seller_off_finalize(PDO $pdo, int $sid = 0, string $cat = ''): int {
     $sql = 'SELECT oi.id, oi.item_id, oi.qty - oi.delivered_qty AS rest, o.stall_id, o.user_id, o.created_at FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN stalls s ON s.id = o.stall_id WHERE s.event_id = ? AND oi.delivered_qty < oi.qty' . suspect_not_sql('o');
     $par = [ev()];
     if ($sid > 0) { $sql .= ' AND o.stall_id = ?'; $par[] = $sid; }
     if ($cat !== '') { $sql .= ' AND oi.item_id IN (SELECT id FROM items WHERE category = ?)'; $par[] = $cat; }   // the category of the ITEM (one order of a multi-category Coupon Cashier holds items of several categories)
     $rows = $pdo->prepare($sql); $rows->execute($par);
-    $n = 0;
+    $n = 0; scs_flags(true); $open = [];   // the switches as they are now
     $up = $pdo->prepare('UPDATE order_items SET delivered_qty = qty WHERE id = ?');
     $de = $pdo->prepare('INSERT INTO deliveries (order_item_id, qty, delivered_by, delivered_at) VALUES (?,?,?,?)');
     $st = $pdo->prepare('UPDATE stall_items SET stock = GREATEST(stock - ?, 0) WHERE item_id = ? AND stall_id = ?');
-    foreach ($rows->fetchAll() as $r) { $up->execute([$r['id']]); $de->execute([$r['id'], $r['rest'], $r['user_id'], $r['created_at']]); if ($r['created_at'] >= today_start()) $st->execute([$r['rest'], $r['item_id'], $r['stall_id']]); $n++; }   // a coupon of an older day never takes from today's stock
+    foreach ($rows->fetchAll() as $r) {
+        if ($r['created_at'] >= today_start() && ($open[$r['stall_id'] . ':' . $r['item_id']] ??= serving_counter_has($pdo, (int)$r['stall_id'], (int)$r['item_id']))) continue;
+        $up->execute([$r['id']]); $de->execute([$r['id'], $r['rest'], $r['user_id'], $r['created_at']]); if ($r['created_at'] >= today_start()) $st->execute([$r['rest'], $r['item_id'], $r['stall_id']]); $n++; }   // a coupon of an older day never takes from today's stock
     return $n;
 }
 function cash_cats_on(): array { return array_values(array_diff(cat_all(), cash_cats_off())); }
