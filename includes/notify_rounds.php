@@ -44,7 +44,7 @@ function rounds_push_lazy(): void {
     if (time() - (int)@filemtime($f) < 45) return;
     @touch($f);
     register_shutdown_function(function () {
-        if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
+        finish_response();
         try { rounds_push_due(); } catch (Throwable $e) { error_log('[OMS round push] ' . $e->getMessage()); }
     });
 }

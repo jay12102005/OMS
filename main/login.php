@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 render_header(t('main.login_title'));
 ?>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 <div class="mxw">
   <div class="mx-card">
     <svg class="mx-dec mx-tl" aria-hidden="true" viewBox="0 0 260 150"><path d="M0 0 H260 C200 40 120 30 70 80 C40 110 30 140 0 150Z" fill="#1a4fb4"/><path d="M0 0 H180 C140 30 90 30 50 60 C30 75 20 90 0 96Z" fill="#3a6ccc"/></svg>

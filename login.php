@@ -48,7 +48,7 @@ $v = fn(string $f) => (int)@filemtime(__DIR__ . '/assets/' . $f);
 render_header(t('login.title'));
 ?>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@1,700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@1,700&display=swap" media="print" onload="this.media='all'">
 <div class="lxw" id="lxw">
 <?php if ($anim): ?><script>(function(){
   var nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || null;

@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/orders.php';
 $me  = require_login(['user'], true);
+session_release_read();
 $pdo = db();
 $stallId = (int)$me['stall_id']; $myCat = user_category((int)$me['id']);   // a user orders only the items of his own category
 // allowed payment types come from the DB (the stall admin can change them at any time)

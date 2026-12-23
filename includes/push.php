@@ -102,7 +102,7 @@ function push_to_users(array $userIds, array $msg): int {
 function push_to_users_later(array $userIds, array $msg): void {
     if (!$userIds || !push_ready()) return;
     register_shutdown_function(function () use ($userIds, $msg) {
-        if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
+        finish_response();
         try { push_to_users($userIds, $msg); } catch (Throwable $e) { error_log('[OMS push] ' . $e->getMessage()); }
     });
 }

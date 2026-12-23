@@ -85,12 +85,14 @@ function render_header(string $title, string $active = ''): void {
     $u = current_user();
     if (!$u && is_main_admin()) $u = ['id' => 0, 'role' => 'main', 'name' => $_SESSION['main']['name'] ?? 'Main Admin', 'username' => $_SESSION['main']['username'] ?? ''];   // main admin outside an event
     $nav = $u ? nav_for($u) : [];
+    csrf_token(); gz_start();
     ?><!DOCTYPE html>
 <html lang="<?= e(current_lang()) ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/png" href="<?= e(url('assets/logo.png')) ?>">
+<link rel="icon" type="image/png" href="<?= e(url('assets/favicon.png')) ?>">
+<link rel="preconnect" href="https://cdnjs.cloudflare.com">
 <meta name="csrf" content="<?= e(csrf_token()) ?>">
 <title><?= e($title) ?> · <?= e(t('app.name')) ?></title>
 <link rel="stylesheet" href="<?= e(url('assets/style.css')) ?>?v=<?= (int)@filemtime(__DIR__ . '/../assets/style.css') ?>">
@@ -180,8 +182,8 @@ function render_footer(array $scripts = [], array $data = [], bool $scanner = fa
 <p class="app-ver">v366 · 2026-12-23</p>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <div id="receipt" class="receipt"></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<?php if ($scanner): ?><script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script><?php endif; ?>
+<script async data-lib="QRCode" src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<?php if ($scanner): ?><script async data-lib="Html5Qrcode" src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script><?php endif; ?>
 <script>window.PAGE = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>; window.APP_NAME = <?= json_encode(t('app.name'), JSON_UNESCAPED_UNICODE) ?>; window.LANG = <?= json_encode(current_lang()) ?>; window.I18N = <?= json_encode(lang_js(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script>
 <?php $__u = current_user(); if ($__u && in_array($__u['role'], ['stall_admin', 'stock', 'super_admin', 'tech'], true)) { require_once __DIR__ . '/push.php'; if (push_ready() && ($__v = push_vapid())): ?>
 <script>window.PUSH = <?= json_encode(['key' => $__v['public'], 'api' => url('push_api.php'), 'sw' => url('sw.js'), 'scope' => rtrim(url(''), '/') . '/', 'poll' => url('stall/refund_requests.php?poll=1')]) ?>; window.I18N_PUSH = <?= json_encode(['ask' => t('push.ask'), 'on' => t('rq.push_on'), 'fail' => t('rq.push_fail'), 'ios' => t('rq.push_ios')], JSON_UNESCAPED_UNICODE) ?>;</script>

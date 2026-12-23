@@ -26,7 +26,7 @@
   async function closeScan() { await stopScan(); modal.hidden = true; }
   async function startScan() {
     modal.hidden = false; $('scanMsg').textContent = '';
-    if (typeof Html5Qrcode === 'undefined') { $('scanMsg').textContent = t('sales.scan_unavailable'); return; }
+    if (!await OMS.libReady('Html5Qrcode')) { $('scanMsg').textContent = t('sales.scan_unavailable'); return; }
     try {
       scanner = new Html5Qrcode('reader');
       let done = false;

@@ -47,10 +47,19 @@ const OMS = (() => {
     }
   }
 
+  // The QR / scanner libraries come from another website: the page does not wait for them, only the thing that needs them does (true = ready, false = could not be loaded)
+  const libReady = (name, ms = 8000) => new Promise(res => {
+    const has = () => typeof window[name] !== 'undefined', s = document.querySelector('script[data-lib="' + name + '"]');
+    if (has() || !s) return res(has());
+    const t0 = Date.now(), iv = setInterval(() => { if (has() || s.dataset.failed || Date.now() - t0 > ms) { clearInterval(iv); res(has()); } }, 50);
+    s.addEventListener('error', () => { s.dataset.failed = 1; });
+  });
+
   // The QR is always generated from the order code at runtime — no image is saved anywhere
   function qr(el, text, size = 128) {
     el.innerHTML = '';
-    if (typeof QRCode === 'undefined') { el.textContent = text; return; }
+    el.dataset.qrText = text;
+    if (typeof QRCode === 'undefined') { el.textContent = text; libReady('QRCode').then(ok => { if (ok && el.dataset.qrText === String(text)) qr(el, text, size); }); return; }   // drawn as soon as the library is there
     new QRCode(el, {text: String(text), width: size, height: size, correctLevel: QRCode.CorrectLevel.M});
   }
 
@@ -102,7 +111,7 @@ const OMS = (() => {
     rc.innerHTML = summary + cpSlips + (o.barcode ? (bk ? '' : oneQr) : qrs);
     rc.querySelectorAll('.rc-qrbox').forEach(b => qr(b, o.code, 96));
     const fi = rc.querySelector('.rc-fssai img');   // print once the small FSSAI picture is there (or after 1.5 s at the latest)
-    let done = false; const go = () => { if (done) return; done = true; window.print(); };
+    let done = false; const go = async () => { if (done) return; done = true; if (await libReady('QRCode')) await new Promise(r => setTimeout(r, 120)); window.print(); };   // never prints before the QR codes are drawn
     if (fi && !fi.complete) { fi.addEventListener('load', () => setTimeout(go, 150)); fi.addEventListener('error', go); setTimeout(go, 1500); } else setTimeout(go, 250);
   }
 
@@ -179,7 +188,7 @@ const OMS = (() => {
     }
   };
   const readerTrack = () => { const v = document.querySelector('#reader video'); const s = v && v.srcObject; return s && s.getVideoTracks ? s.getVideoTracks()[0] : null; };   // the camera of the html5-qrcode reader
-  return {t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, qr, printReceipt, giveInit, camFocus, readerTrack};
+  return {t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, libReady, qr, printReceipt, giveInit, camFocus, readerTrack};
 })();
 
 /* DIGITS: a phone / PC keyboard set to Gujarati, Hindi or Arabic can type ૩ ३ ٣ instead of 3. Number boxes then stay empty and text boxes get letters that break prices and counts.

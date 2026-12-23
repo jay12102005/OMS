@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/orders.php';
 $me  = require_login(['seller'], true);
+session_release_read();
 $pdo = db();
 $action = $_GET['action'] ?? '';
 

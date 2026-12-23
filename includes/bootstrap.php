@@ -98,10 +98,25 @@ function home_for(string $role): string {
             'cash' => 'cash/index.php', 'stock' => 'stock/index.php', 'fund' => 'fund/index.php', 'auditor' => 'auditor/index.php', 'tech' => 'tech/index.php', 'main' => 'main/index.php'][$role] ?? 'login.php';
 }
 
+/** Sends the page / data compressed (about 5-20 times smaller on a phone network). Does nothing when the server already compresses or the browser can not read it. */
+function gz_start(): void {
+    if (PHP_SAPI === 'cli' || headers_sent() || bk_capturing() || !function_exists('ob_gzhandler') || ini_get('zlib.output_compression') || ini_get('output_handler')) return;
+    if (stripos((string)($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''), 'gzip') === false || in_array('ob_gzhandler', ob_list_handlers(), true) || (int)ob_get_length() > 0) return;
+    @ob_start('ob_gzhandler');
+}
+/** A request that only READS lets the login's session go at once, so the next page / click of the same user does not wait behind it. (After this nothing may be written to $_SESSION.) */
+function session_release_read(): void { if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && session_status() === PHP_SESSION_ACTIVE) session_write_close(); }
+/** The visitor gets his page now; slow work (phone notifications ...) goes on after it, without holding his session. */
+function finish_response(): void {
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
+    elseif (function_exists('litespeed_finish_request')) @litespeed_finish_request();
+}
 function json_out(array $data, int $code = 200): void {
+    $j = json_encode($data, JSON_UNESCAPED_UNICODE); if (strlen((string)$j) > 1000) gz_start();
     http_response_code($code);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    echo $j;
     exit;
 }
 
