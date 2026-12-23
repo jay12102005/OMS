@@ -1195,7 +1195,7 @@ return [
     'bc.err_no_seller' => '{cat} uses the Barcode system: it has no Serving (the Coupon Cashier hands the items over).',
     'bc.menu_note' => 'This category uses the Barcode system: tick the items of the menu. No Serving or counters are needed.',
     'js.bc_added' => '✓ {name} added (total {n})',
-    'js.bc_na' => '✗ Not available: {code}',
+    'js.bc_na' => '✗ No item with this barcode: {code}',
     'js.bc_next' => 'Next scan in {n} s',
     'so.godown' => 'Godown',
     'so.disp_qty' => 'Dispatched qty',

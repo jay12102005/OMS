@@ -2,23 +2,43 @@
 (() => {
   const {t, esc, money, toast, get, post} = OMS;
   const API = PAGE.api, LOW = 5;
-  let ITEMS = PAGE.items, byId = {}, byCode = {};
+  let ITEMS = PAGE.items, byId = {};
   const gv = OMS.giveInit('giveBox'); gv.set(PAGE.gives);   // Book: stock-only items the cashier may give with the order
   const $ = id => document.getElementById(id);
   const el = {input: $('bcInput'), msg: $('bcMsg'), list: $('bcList'), cart: $('bcCart'), qty: $('bcQty'), amt: $('bcAmt'), place: $('bcPlace'), done: $('bcDone'), modal: $('bcScanModal')};
   // the barcode text of a label can differ a little from the saved one: capital / small letters, a space at the end (Code 128 labels often have one), other dash signs
-  const norm = s => String(s || '').replace(/[\u2010-\u2015\u2212\uFE63\uFF0D]/g, '-').replace(/[\u0000-\u001f\u007f\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  // (also: digits typed by a scanner while the keyboard is Gujarati / Hindi, and the ]C1 / ]E0 mark some scanners put in front)
+  const norm = s => String(s || '').replace(/[\u0966-\u096f\u0ae6-\u0aef]/g, c => (c.charCodeAt(0) & 0xff) - (c < '\u0a00' ? 0x66 : 0xe6)).replace(/^\s*\][A-Za-z]\d/, '').replace(/[\u2010-\u2015\u2212\uFE63\uFF0D]/g, '-').replace(/[\u0000-\u001f\u007f\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
   const loose = s => norm(s).replace(/[^a-z0-9]/g, '');
-  let byLoose = {};
-  const index = () => { byId = {}; byCode = {}; byLoose = {}; ITEMS.forEach(i => { byId[i.id] = i; [i.barcode, i.isbn].forEach(c => { if (c) { byCode[norm(c)] = i; const l = loose(c); byLoose[l] = byLoose[l] === undefined ? i : (byLoose[l] === i ? i : null); } }); }); };   // Book stall: the ISBN code finds the item like the barcode
-  const findItem = raw => byCode[norm(raw)] || (loose(raw) && byLoose[loose(raw)]) || null;   // exact first; then ignoring spaces / dashes (only when that is unambiguous)
-  // Camera reads of number barcodes: EAN-13 vs UPC-A differ by one leading 0, and a label may be saved with or without its last (check) digit - match them when it is unambiguous
+  // Every code of every item (barcode + ISBN of a Book stall) in three indexes: exact, without spaces / dashes, and as a number. One code can lead to more than one item.
+  let ixExact = {}, ixLoose = {}, ixNum = {};
+  const put = (ix, k, i) => { if (k) { const l = ix[k] = ix[k] || []; if (!l.includes(i)) l.push(i); } };
+  // Number barcodes: the same number can be read / saved with or without leading zeros (EAN-13 / UPC-A), with or without its last check digit, and an ISBN as 10 or 13 digits.
+  // A last digit is dropped only when it really IS the check digit, so two different numbers are never taken for the same item.
   const z0 = d => d.replace(/^0+/, '');
-  let byNum = {};
-  const indexNum = () => { byNum = {}; ITEMS.forEach(i => [i.barcode, i.isbn].forEach(c => { const d = c ? loose(c) : ''; if (!/^\d{6,}$/.test(d)) return; [z0(d), z0(d.slice(0, -1))].forEach(k => { if (k) byNum[k] = byNum[k] === undefined ? i : (byNum[k] === i ? i : null); }); })); };
-  const findNum = raw => { const d = loose(raw); if (!/^\d{6,}$/.test(d)) return null; return byNum[z0(d)] || byNum[z0(d.slice(0, -1))] || null; };
-  const findCam = raw => findItem(raw) || findNum(raw);
-  index(); indexNum();
+  const chk = d => { let n = 0; for (let k = d.length - 1, w = 3; k >= 0; k--, w = 4 - w) n += +d[k] * w; return String((10 - n % 10) % 10); };
+  const isGtin = d => [8, 12, 13, 14].includes(d.length) && chk(d.slice(0, -1)) === d.slice(-1);
+  const isIsbn10 = c => /^\d{9}[\dx]$/.test(c) && [...c].reduce((n, x, k) => n + (x === 'x' ? 10 : +x) * (10 - k), 0) % 11 === 0;
+  const numKeys = raw => {
+    const c = loose(raw), out = [];
+    if (/^\d{6,}$/.test(c)) { out.push(z0(c)); if (isGtin(c)) out.push(z0(c.slice(0, -1))); }
+    if (isIsbn10(c)) out.push('978' + c.slice(0, 9));
+    return out;
+  };
+  const index = () => {
+    byId = {}; ixExact = {}; ixLoose = {}; ixNum = {};
+    ITEMS.forEach(i => { byId[i.id] = i; [i.barcode, i.isbn].forEach(c => { if (!c) return; put(ixExact, norm(c), i); put(ixLoose, loose(c), i); numKeys(c).forEach(k => put(ixNum, k, i)); }); });
+  };
+  const canSell = i => !i.stopped && i.stock > (cart[i.id] || 0);
+  // the same code on two items: the one that can be sold wins (an empty item must never hide the item that is in stock)
+  const pickExact = raw => { const l = ixExact[norm(raw)] || []; return l.find(canSell) || l.find(i => !i.stopped && i.stock > 0) || l[0] || null; };
+  const only = l => l && l.length === 1 ? l[0] : null;   // not exactly the saved text: only when it is unambiguous
+  const findItem = raw => pickExact(raw) || only(ixLoose[loose(raw)]);
+  const findNum = raw => { const s = new Set(); numKeys(raw).forEach(k => (ixNum[k] || []).forEach(i => s.add(i))); return only([...s]); };
+  const findAny = raw => findItem(raw) || findNum(raw);
+  // several barcodes in one picture: an exact one that can be sold first, then any that can be sold, then the rest
+  const findHit = texts => texts.find(x => { const i = pickExact(x); return i && canSell(i); }) || texts.find(x => { const i = findAny(x); return i && canSell(i); }) || texts.find(x => pickExact(x)) || texts.find(x => findAny(x));
+  index();
   let lastOrder = null;
   let cart = {}, placing = false, lastJson = JSON.stringify([ITEMS, PAGE.combos || [], PAGE.gives || []]), scanner = null, curTotal = 0;
 
@@ -87,19 +107,20 @@
   }
 
   const say = (m, bad) => { el.msg.textContent = m || ''; el.msg.style.color = bad ? '#b42318' : ''; };
+  const noStock = i => i.stock < 1 ? t('js.bc_out', {name: i.name}) : t('js.only_n', {name: i.name, n: i.stock});   // really empty, or everything that is left is in the cart already
   function add(i, delta = 1, quiet = false) {
     let n = (cart[i.id] || 0) + delta;
     if (delta > 0 && i.stopped) { if (!quiet) toast(t('api.item_stopped', {name: i.name}), 'error'); return false; }
-    if (delta > 0 && n > i.stock) { if (!quiet) toast(i.stock < 1 ? t('js.bc_out', {name: i.name}) : t('js.only_n', {name: i.name, n: i.stock}), 'error'); return false; }
+    if (delta > 0 && n > i.stock) { if (!quiet) toast(noStock(i), 'error'); return false; }
     n = Math.min(999, n);
     if (n <= 0) delete cart[i.id]; else cart[i.id] = n;
     render(); return true;
   }
   // a barcode (scanner / camera / typed): the item is added with quantity 1 more. lastRes tells the camera what happened: ok / unknown / stock
   let lastRes = {kind: 'unknown', item: null};
-  function addByCode(raw, cam) {
+  function addByCode(raw) {
     const code = norm(raw); if (!code) return false;
-    const i = cam ? findCam(raw) : findItem(raw);
+    const i = findAny(raw);
     if (!i) { lastRes = {kind: 'unknown', item: null}; say(t('js.bc_unknown', {code: String(raw).trim()}), true); if (el.modal.hidden) toast(t('js.bc_unknown', {code: String(raw).trim()}), 'error'); return false; }
     if (add(i, 1, !el.modal.hidden)) { lastRes = {kind: 'ok', item: i}; say('✓ ' + i.name + ' × ' + cart[i.id]); el.done.hidden = true; return true; }
     lastRes = {kind: 'stock', item: i}; return false;
@@ -191,8 +212,8 @@
   let idle = null;
   el.input.addEventListener('input', () => {
     renderList(); clearTimeout(idle);
-    const v = el.input.value, it = findItem(v);   // some scanners send no Enter: a complete barcode that stays unchanged for a moment is added
-    if (it) { const longer = ITEMS.some(x => x !== it && ((x.barcode && norm(x.barcode).startsWith(norm(v))) || (x.isbn && norm(x.isbn).startsWith(norm(v))))); idle = setTimeout(() => { if (el.input.value === v && addByCode(v)) { el.input.value = ''; renderList(); } }, longer ? 900 : 250); }
+    const v = el.input.value, exact = findItem(v), it = exact || findNum(v);   // some scanners send no Enter: a complete barcode that stays unchanged for a moment is added
+    if (it) { const longer = !exact || ITEMS.some(x => x !== it && ((x.barcode && norm(x.barcode).startsWith(norm(v))) || (x.isbn && norm(x.isbn).startsWith(norm(v))))); idle = setTimeout(() => { if (el.input.value === v && addByCode(v)) { el.input.value = ''; renderList(); } }, longer ? 900 : 250); }
   });
   el.input.addEventListener('keydown', e => {
     if (e.key !== 'Enter') return; e.preventDefault();
@@ -289,9 +310,9 @@
           try {
             const texts = await decodeFrame();
             if (texts.length) {
-              const hit = texts.find(x => findCam(x));   // the barcode that belongs to an item wins, whatever else the camera sees
-              if (hit && addByCode(hit, true)) { flash(t('js.bc_added', {name: lastRes.item.name, n: cart[lastRes.item.id]}), 'ok'); beep(true); coolUntil = Date.now() + COOL_OK; badN = 0; badTxt = ''; }
-              else if (hit && lastRes.kind === 'stock') { flash(lastRes.item.stopped ? t('api.item_stopped', {name: lastRes.item.name}) : t('js.bc_out', {name: lastRes.item.name}), 'bad'); beep(false); coolUntil = Date.now() + COOL_BAD; }
+              const hit = findHit(texts);   // the barcode that belongs to an item wins, whatever else the camera sees
+              if (hit && addByCode(hit)) { flash(t('js.bc_added', {name: lastRes.item.name, n: cart[lastRes.item.id]}), 'ok'); beep(true); coolUntil = Date.now() + COOL_OK; badN = 0; badTxt = ''; }
+              else if (hit && lastRes.kind === 'stock') { flash(lastRes.item.stopped ? t('api.item_stopped', {name: lastRes.item.name}) : noStock(lastRes.item), 'bad'); beep(false); coolUntil = Date.now() + COOL_BAD; }
               else if (!hit) {   // not an item: a half-read barcode looks different every frame, so "unknown" is shown only when the SAME text is read 3 times in a row
                 const tx = String(texts[0]).trim(); badN = tx === badTxt ? badN + 1 : 1; badTxt = tx;
                 if (badN >= 3) { flash(t('js.bc_na', {code: tx}), 'bad'); beep(false); coolUntil = Date.now() + COOL_BAD; badN = 0; badTxt = ''; } else msg.textContent = t('js.bc_scan_hold');
@@ -330,7 +351,7 @@
   async function refresh() {
     try {
       const r = await get(API + '?action=bc_items'); const j = JSON.stringify([r.items, r.combos || [], r.gives || []]); if (j === lastJson) return;
-      lastJson = j; gv.set(r.gives); ITEMS = r.items; COMBOS = prepCombos(r.combos); acache = null; index(); indexNum();
+      lastJson = j; gv.set(r.gives); ITEMS = r.items; COMBOS = prepCombos(r.combos); acache = null; index();
       Object.keys(cart).forEach(id => { const i = byId[id]; if (!i || i.stock < 1 || i.stopped) delete cart[id]; else if (cart[id] > i.stock) cart[id] = i.stock; });
       render();
     } catch (e) {}
