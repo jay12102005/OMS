@@ -1,0 +1,20 @@
+# ADD THIS TO THE END OF YOUR EXISTING .htaccess (or save it as .htaccess if the folder has none). It does not change how the site works.
+# If the site shows "500 Internal Server Error" after adding it: remove these lines again (nothing else is affected).
+Options -Indexes
+
+<FilesMatch "^(config\.php|schema\.sql|upgrade\.sql|migrate_to_stalls\.sql|README\.md)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# no PHP can ever run from the uploads folder, and the Bhet photos are only served through the logged-in pages
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^uploads/bhet/ - [F,L]
+  RewriteRule ^uploads/.*\.(php|phtml|phar|php[0-9])$ - [F,L]
+</IfModule>

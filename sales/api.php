@@ -1,0 +1,108 @@
+<?php
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/orders.php';
+$me  = require_login(['seller'], true);
+$pdo = db();
+$action = $_GET['action'] ?? '';
+
+try {
+    // Cheap change check (primary-key lookups only). The page asks this every 5 seconds and loads the list only when the token changed,
+    // so 20+ sellers watching the screen do not run the heavy list query all the time.
+    if ($action === 'ping') {
+        $r = $pdo->prepare('SELECT (SELECT COALESCE(MAX(id), 0) FROM orders) a, (SELECT COALESCE(MAX(id), 0) FROM deliveries) b,
+                                   (SELECT COUNT(*) FROM item_sellers WHERE seller_id = ?) c, (SELECT COALESCE(SUM(item_id), 0) FROM item_sellers WHERE seller_id = ?) d'
+            . (menu_alloc_ready() ? ', (SELECT COUNT(*) FROM menu_item_sellers) e, (SELECT COALESCE(SUM(menu_id * 7919 + item_id * 13 + seller_id), 0) FROM menu_item_sellers) f' : ''));
+        $r->execute([$me['id'], $me['id']]);
+        json_out(['ok' => true, 'token' => implode('-', array_values($r->fetch()))]);
+    }
+
+    // Orders list (loaded when the page opens, after an action, and when the ping token changes)
+    if ($action === 'list') {
+        $status = $_GET['status'] ?? 'open';
+        $q = trim($_GET['q'] ?? '');
+        // orders of ANY stall that contain items assigned to this seller
+        $where = seller_scope_sql($status === 'open'); $params = [$me['id']];
+        if ($q !== '') { $where .= ' AND (LOWER(o.order_code) LIKE ? OR u.name LIKE ?' . (ogrp_ready() ? ' OR (o.group_id IS NOT NULL AND o.group_id IN (SELECT g.group_id FROM orders g WHERE LOWER(g.order_code) LIKE ?))' : '') . ')'; $params[] = '%' . strtolower($q) . '%'; $params[] = '%' . $q . '%'; if (ogrp_ready()) $params[] = '%' . strtolower($q) . '%'; }   // (the event filter is inside seller_scope_sql)
+        if ($status !== 'open') { $day = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['day'] ?? '')) ? (string)$_GET['day'] : business_date(); [$d1, $d2] = day_window($day); $where .= ' AND o.created_at >= ? AND o.created_at < ?'; $params[] = $d1; $params[] = $d2; }   // All orders: one day (today by default)
+        $limit = max(20, min(500, (int)($_GET['limit'] ?? 100)));
+        $c = $pdo->prepare("SELECT COUNT(*) FROM orders o JOIN users u ON u.id = o.user_id WHERE $where"); $c->execute($params);
+        $total = (int)$c->fetchColumn();
+        $orders = fetch_orders($pdo, $where, $params, 'o.created_at DESC, o.id DESC', $limit, (int)$me['id']);   // newest order always on top
+        json_out(['ok' => true, 'orders' => $orders, 'total' => $total]);
+    }
+
+    // One order (for QR scan / manual search) — exact, case-sensitive match
+    if ($action === 'get') {
+        $code = trim($_GET['code'] ?? '');
+        if (!preg_match('/^[A-Za-z0-9]{6}$/', $code)) throw new RuntimeException(t('api.bad_id'));
+        // exactly as scanned / typed first (so a scanned old code with small letters never opens another order); then the capital version; only orders of THIS event are looked at
+        $cg = fn(string $c): array => ogrp_ready() ? [$c, $c, $me['id']] : [$c, $me['id']];   // the order of this code, or the part of its group that holds this seller's items
+        $cw = ogrp_ready() ? order_code_group_sql() : 'o.order_code = ?';
+        $o = fetch_orders($pdo, $cw . ' AND ' . seller_scope_sql(), $cg($code), 'o.id', 1, (int)$me['id']);
+        if (!$o && $code !== strtoupper($code)) $o = fetch_orders($pdo, $cw . ' AND ' . seller_scope_sql(), $cg(strtoupper($code)), 'o.id', 1, (int)$me['id']);
+        if (!$o) {   // old order typed in capitals: a single case-insensitive match
+            $all = fetch_orders($pdo, 'LOWER(CONVERT(o.order_code USING utf8mb4)) = LOWER(?) AND ' . seller_scope_sql(), [$code, $me['id']], 'o.id', 2, (int)$me['id']);
+            if (count($all) === 1) $o = $all;
+        }
+        if (!$o && suspect_on()) {   // a suspected coupon: the seller must not give the items (the cashier reverts it first)
+            $sq = $pdo->prepare('SELECT 1 FROM orders o WHERE ' . order_code_group_sql() . ' AND ' . suspect_is_sql('o') . ' LIMIT 1'); $sq->execute([$code, $code]);
+            if ($sq->fetchColumn()) throw new RuntimeException(t('susp.seller_blocked', ['t' => suspect_limit_label()]));
+        }
+        if (!$o) {   // fully refunded: its lines are gone, but the order itself is still there -> say so clearly
+            $rq = $pdo->prepare('SELECT 1 FROM orders o WHERE ' . order_event_sql('o') . ' AND LOWER(CONVERT(o.order_code USING utf8mb4)) = LOWER(?) AND NOT EXISTS (SELECT 1 FROM order_items x WHERE x.order_id = o.id) LIMIT 1'); $rq->execute([$code]);
+            if ($rq->fetchColumn()) throw new RuntimeException(t('sales.refunded_err'));
+            throw new RuntimeException(t('api.not_found', ['code' => strtoupper($code)]));
+        }
+        json_out(['ok' => true, 'order' => $o[0]]);
+    }
+
+    // Item delivery (full or partial)
+    if ($action === 'deliver' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        csrf_verify();
+        $in = json_input();
+        $itemId = (int)($in['item_id'] ?? 0); $qty = (int)($in['qty'] ?? 0);
+        if ($itemId < 1 || $qty < 1) throw new RuntimeException(t('api.bad_qty'));
+
+        if (deliver_wait_sec() > 0) {   // the coupon must be a few seconds old before it is given
+            $wq = $pdo->prepare('SELECT o.created_at FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.id = ?'); $wq->execute([$itemId]); $wc = $wq->fetchColumn();
+            if ($wc && ($wl = deliver_wait_left((string)$wc)) > 0) throw new RuntimeException(t('sales.wait_err', ['n' => $wl]));
+        }
+        $pdo->beginTransaction();
+        if (suspect_on()) { $sq = $pdo->prepare('SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.id = ? AND ' . suspect_is_sql('o')); $sq->execute([$itemId]); if ($sq->fetchColumn()) throw new RuntimeException(t('susp.seller_blocked', ['t' => suspect_limit_label()])); }
+        // the item must be assigned to this seller (the order may come from any stall while Order interference is ON; from his own stall only when it is OFF)
+        $st = $pdo->prepare('SELECT oi.id, oi.order_id, oi.item_id, oi.qty, oi.delivered_qty FROM (SELECT ? AS sid) p JOIN order_items oi ON oi.id = ? JOIN orders oo ON oo.id = oi.order_id
+                             WHERE ' . eff_seller_sql('oi.item_id', biz_day_sql('oo.created_at'), 'p.sid') . seller_stall_sql('oo.stall_id', 'p.sid') . ' FOR UPDATE');
+        $st->execute([$me['id'], $itemId]);
+        $row = $st->fetch();
+        if (!$row) throw new RuntimeException(t('api.item_nf'));
+        $pending = (int)$row['qty'] - (int)$row['delivered_qty'];
+        if ($pending < 1) throw new RuntimeException(t('api.already'));
+        if ($qty > $pending) throw new RuntimeException(t('api.only_pending', ['n' => $pending]));
+
+        // the sale reduces the stock of the SELLER'S stall
+        $dec = $pdo->prepare('UPDATE stall_items SET stock = stock - ? WHERE item_id = ? AND stall_id = ? AND stock >= ?');
+        $dec->execute([$qty, (int)$row['item_id'], (int)$me['stall_id'], $qty]);
+        if ($dec->rowCount() !== 1) {
+            $l = $pdo->prepare('SELECT stock FROM stall_items WHERE item_id = ? AND stall_id = ?'); $l->execute([(int)$row['item_id'], (int)$me['stall_id']]);
+            throw new RuntimeException(t('api.seller_stock_low', ['n' => (int)$l->fetchColumn()]));
+        }
+        $pdo->prepare('UPDATE order_items SET delivered_qty = delivered_qty + ? WHERE id = ?')->execute([$qty, $itemId]);
+        $pdo->prepare('INSERT INTO deliveries (order_item_id, qty, delivered_by) VALUES (?,?,?)')->execute([$itemId, $qty, $me['id']]);
+        $pdo->commit();
+
+        json_out(['ok' => true, 'order' => fetch_orders($pdo, 'o.id = ?', [$row['order_id']], 'o.id', 1, (int)$me['id'])[0]]);
+    }
+
+    json_out(['ok' => false, 'error' => t('api.unknown')], 400);
+} catch (PDOException $e) {   // a database error must never reach the screen
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    error_log('[OMS sales/api] ' . $e->getMessage());
+    json_out(['ok' => false, 'error' => t('api.server')], 500);
+} catch (RuntimeException $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    json_out(['ok' => false, 'error' => $e->getMessage()], 400);
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    error_log('[OMS sales/api] ' . $e->getMessage());
+    json_out(['ok' => false, 'error' => t('api.server')], 500);
+}

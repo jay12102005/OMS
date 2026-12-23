@@ -1,0 +1,35 @@
+<?php
+// Sales report (item x stall sheet): Excel download or a print-ready page (use "Save as PDF" in the browser)
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/sales_matrix.php';
+require_once __DIR__ . '/../includes/layout.php';
+$me = require_login(['stall_admin', 'super_admin']);
+$pdo = db();
+[$from, $to] = matrix_dates($_GET);
+if ($me['role'] === 'stall_admin') $ids = [(int)$me['stall_id']];
+else {
+    $sel = (int)($_GET['stall'] ?? 0);
+    $ids = $sel ? [$sel] : array_map('intval', $pdo->query("SELECT id FROM stalls WHERE event_id = " . ev() . " AND type = 'food' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
+}
+$chk = $pdo->prepare("SELECT id FROM stalls WHERE event_id = " . ev() . " AND type = 'food' AND id IN (" . implode(',', array_fill(0, max(1, count($ids)), '?')) . ')'); $chk->execute($ids ?: [0]);
+$ids = array_map('intval', $chk->fetchAll(PDO::FETCH_COLUMN));
+$m = sales_matrix($pdo, $ids, $from, $to, matrix_mode($_GET), matrix_cat($_GET), matrix_item($_GET), matrix_src($_GET), matrix_ctype($_GET));
+$tag = ($from === $to ? $from : $from . '_to_' . $to) . (count($ids) === 1 ? '-stall' . $ids[0] : '-all-stalls') . (matrix_cat($_GET) !== '' ? '-' . matrix_cat($_GET) : '');
+if (($_GET['format'] ?? 'xlsx') === 'xlsx') sales_matrix_xlsx($m, 'sales-report-' . $tag . '.xlsx');
+bk_hook('matrix', $m);
+?><!DOCTYPE html>
+<html lang="<?= e(current_lang()) ?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= e(t('rep.heading')) ?> <?= e(matrix_period($m)) ?></title>
+<style>
+@page{size:A4 portrait;margin:10mm}
+body{margin:0;font:12px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Gujarati","Noto Sans Devanagari","Nirmala UI",sans-serif;color:#172a3a}
+.bar{background:#172a3a;color:#fff;padding:.6rem 1rem;display:flex;gap:.8rem;align-items:center}.bar span{flex:1}.bar button{font:inherit;font-weight:600;border:0;border-radius:6px;padding:.45rem .9rem;background:#0b6e5f;color:#fff;cursor:pointer}
+.page{max-width:1100px;margin:0 auto;padding:1rem}h1{font-size:18px;margin:0 0 .2rem}.muted{color:#5b6b78}
+table.matrix{border-collapse:collapse;width:100%;margin-top:.6rem}.matrix th,.matrix td{border:1px solid #172a3a;padding:3px 7px}.matrix th{background:#eef3f6;text-align:center}
+.matrix .l{text-align:left}.matrix .num{text-align:right}.matrix .r{text-align:right;font-weight:700}.matrix tr.b td{font-weight:800}.matrix tr.gap td{border:0;padding:5px}
+@media print{.bar{display:none}.page{padding:0;max-width:none}.matrix{font-size:10px}.matrix th,.matrix td{padding:2px 4px}}
+</style></head><body>
+<div class="bar"><span><?= e(t('rep.heading')) ?></span><button onclick="window.print()"><?= e(t('exp.print_btn')) ?></button></div>
+<div class="page"><h1><?= e(t('app.name')) ?> — <?= e(t('rep.heading')) ?></h1>
+<div class="muted"><?= e(t('exp.period')) ?>: <?= e(matrix_period($m)) ?> · <?= e(t('exp.generated')) ?>: <?= e(fmt_dt(now_ts())) ?></div>
+<?php render_sales_matrix($m); ?></div></body></html>

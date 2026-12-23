@@ -1,0 +1,13 @@
+# Browser cache for the PUBLIC static files of this folder only (no login, no private data here).
+# .css / .js are always loaded with ?v=<file time>, so a changed file gets a new address at once.
+# Pictures / wasm / .bin keep their address, so they are cached for a shorter time.
+# Nothing else of the site (login page, pages, APIs, uploads, sw.js) is touched by this file.
+# If the site ever shows "500 Internal Server Error" because of it: just delete this one file.
+<IfModule mod_headers.c>
+  <FilesMatch "\.(css|js)$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+  <FilesMatch "\.(png|jpe?g|gif|webp|svg|ico|bin|wasm)$">
+    Header set Cache-Control "public, max-age=604800"
+  </FilesMatch>
+</IfModule>

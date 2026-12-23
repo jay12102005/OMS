@@ -1,0 +1,5 @@
+# minimal OpenSSL settings used by includes/push.php when the server's own openssl.cnf cannot be found (typical on XAMPP / Windows)
+[req]
+default_bits = 2048
+distinguished_name = req_distinguished_name
+[req_distinguished_name]

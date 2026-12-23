@@ -1,0 +1,144 @@
+<?php
+/**
+ * SUSPECTED COUPONS. A coupon (order) that nobody came to take for N hours is moved to the "Suspected coupons" page of the Coupon Cashier
+ * and the packets it was holding are released for new orders. Nothing is stored when the time passes: an order is "suspected" when
+ *   the switch is ON  AND  it is older than the set time  AND  it still has an undelivered line  AND  it was not reverted (orders.suspect_off = 0).
+ * Revert = suspect_off = 1: the order is a normal order again (it holds its packets again and can never become suspected again).
+ * Refund works as always: a refunded line is gone, so an order without any open line is not suspected any more.
+ * Settings (per event, Settings > Menu time): suspect_on (0/1), suspect_min (minutes), suspect_all (0/1: every Coupon Cashier of every stall sees the list, or only the cashier who took the order).
+ */
+function suspect_ready(): bool {
+    static $r = null;
+    if ($r === null) {
+        try { $r = app_settings_ready() && (bool)db()->query("SHOW COLUMNS FROM orders LIKE 'suspect_off'")->fetchColumn(); } catch (Throwable $e) { $r = false; }
+    }
+    return $r;
+}
+function suspect_on(): bool { return suspect_ready() && setting_get('suspect_on', '0') === '1' && suspect_minutes() > 0; }
+function suspect_minutes(): int { return max(0, min(14 * 24 * 60, (int)setting_get('suspect_min', '180'))); }
+/** Flow of every item of the orders taken in the given stalls: sold (delivered), unsold (coupon given, not delivered yet) and suspected (the same, but the coupon is suspected) packets with amounts.
+ *  $from/$to (business dates) limit it to the orders of those days; '' = the whole event. Returns item id => [sold, unsold, uns_amt, uns_pack, susp, susp_amt]. */
+function stall_item_flow(PDO $pdo, array $stallIds, string $from = '', string $to = '', int $itemId = 0, string $oCat = ''): array {
+    $stallIds = array_values(array_unique(array_map('intval', $stallIds)));
+    if (!$stallIds) return [];
+    $in = implode(',', $stallIds); $H = (int)DAY_ROLLOVER_HOUR; $sus = suspect_is_sql('o'); $par = [];
+    $w = "o.stall_id IN ($in)" . $oCat . ($itemId ? ' AND oi.item_id = ' . (int)$itemId : '');
+    if ($from !== '') { $w .= " AND o.created_at >= DATE_ADD(?, INTERVAL $H HOUR) AND o.created_at < DATE_ADD(?, INTERVAL " . (24 + $H) . ' HOUR)'; $par = [$from, $to]; }
+    $q = $pdo->prepare("SELECT oi.item_id, SUM(oi.delivered_qty) sold,
+            SUM(CASE WHEN $sus THEN 0 ELSE oi.qty - oi.delivered_qty END) unsold,
+            SUM(CASE WHEN $sus THEN 0 ELSE (oi.qty - oi.delivered_qty) * (oi.price - oi.pack_charge) END) uns_amt,
+            SUM(CASE WHEN $sus THEN 0 ELSE (oi.qty - oi.delivered_qty) * oi.pack_charge END) uns_pack,
+            SUM(CASE WHEN $sus THEN oi.qty - oi.delivered_qty ELSE 0 END) susp,
+            SUM(CASE WHEN $sus THEN (oi.qty - oi.delivered_qty) * oi.price ELSE 0 END) susp_amt
+        FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE $w GROUP BY oi.item_id");
+    $q->execute($par); $out = [];
+    foreach ($q->fetchAll() as $r) $out[(int)$r['item_id']] = ['sold' => (int)$r['sold'], 'unsold' => (int)$r['unsold'], 'uns_amt' => round((float)$r['uns_amt'], 2), 'uns_pack' => round((float)$r['uns_pack'], 2), 'susp' => (int)$r['susp'], 'susp_amt' => round((float)$r['susp_amt'], 2)];
+    return $out;
+}
+/** the time limit as words: "2 hours", "90 minutes" */
+function suspect_limit_label(): string { $m = suspect_minutes(); return $m % 60 === 0 ? (($h = intdiv($m, 60)) . ' ' . t($h === 1 ? 'susp.u_hour' : 'susp.u_hours')) : ($m . ' ' . t('susp.u_min')); }
+function suspect_all(): bool { return setting_get('suspect_all', '0') === '1'; }
+/** EARLY SUSPECT (Settings > Menu time): N minutes BEFORE the godown return time (gdr_t2, "stall stock goes back to the godown") every coupon that is still open - even one whose own time is not over - becomes suspected, so that its packets are released and the unsold figure is 0 at the end. 0 = off.
+ *  Returns the moment (timestamp) from which it works today, or 0 when it is off / not yet reached. Coupons taken AFTER this moment follow their normal time. */
+function suspect_early_min(): int { return max(0, min(720, (int)setting_get('suspect_early', '0'))); }
+function suspect_early_ts(): int {
+    static $c = []; $n = now_ts(); $k = ev() . '|' . $n;
+    $m = suspect_early_min(); $t2 = (string)setting_get('gdr_t2', '');
+    if ($m <= 0 || !preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', $t2, $x)) return 0;
+    $H = (int)DAY_ROLLOVER_HOUR;
+    $start = strtotime(date('Y-m-d', $n - $H * 3600)) + $H * 3600;   // start of the business day
+    $off = ((((int)$x[1] - $H) * 60 + (int)$x[2]) + 1440) % 1440;     // minutes after the day started
+    $ts = $start + $off * 60 - $m * 60;
+    return $n >= $ts ? $ts : 0;
+}
+/** orders older than this moment (Y-m-d H:i:s) are suspected (when they still have an open line) */
+function suspect_cutoff(): string { return date('Y-m-d H:i:s', max(now_ts() - suspect_minutes() * 60, suspect_early_ts())); }
+/** SQL part: the order (alias $a) is NOT suspected - used wherever the packets of pending orders are counted. '' when the switch is OFF. */
+function suspect_not_sql(string $a = 'o'): string {
+    return suspect_on() ? " AND ($a.suspect_off = 1 OR $a.created_at > '" . suspect_cutoff() . "')" : '';
+}
+/** an ORDER that is not suspected (a fully delivered old order is never suspected, so a seller still finds it in "All orders" / by scan). For queries on whole orders; the line queries above only look at open lines */
+function suspect_not_order_sql(string $a = 'o'): string { return suspect_on() ? ' AND NOT ' . suspect_is_sql($a) : ''; }
+function suspect_open_sql(string $a = 'o'): string {
+    return 'EXISTS (SELECT 1 FROM order_items sx WHERE sx.order_id = ' . $a . '.id AND sx.delivered_qty < sx.qty)';
+}
+/** SQL condition: the order (alias $a) IS suspected right now ('0' when the switch is OFF) */
+function suspect_is_sql(string $a = 'o'): string {
+    return suspect_on() ? "($a.suspect_off = 0 AND $a.created_at <= '" . suspect_cutoff() . "' AND " . suspect_open_sql($a) . ')' : '0';
+}
+/** Delivery WAIT: seconds a coupon must be old before a Seller can deliver it (Settings > Menu time). 0 = no wait. Stops a coupon being delivered at the very moment it is issued. */
+function deliver_wait_sec(): int { return max(0, min(3600, (int)setting_get('deliver_wait', '0'))); }
+/** seconds still to wait for an order created at $createdAt (Y-m-d H:i:s) */
+function deliver_wait_left(string $createdAt): int { $w = deliver_wait_sec(); return $w > 0 ? max(0, $w - (now_ts() - strtotime($createdAt))) : 0; }
+/** WHERE part (+ params, appended to $par) for the orders a Coupon Cashier may see: ON = every stall's orders of the event (all Coupon Cashiers of all stalls), OFF = only his own orders */
+function suspect_scope_sql(array $me, ?array &$par): string {
+    $par = [];
+    if (suspect_all()) { $par[] = (int)ev(); return 'o.event_id = ?'; }
+    $par[] = (int)$me['id']; return 'o.user_id = ?';
+}
+/** the suspected orders a Coupon Cashier sees: [order rows + 'lines']  (only his own, or the orders of every stall when suspect_all is ON) */
+function suspect_list(PDO $pdo, array $me, ?array $day = null): array {
+    if (!suspect_on()) return [];
+    require_once __DIR__ . '/orders.php';   // ogrp_ready()
+    $sql = 'SELECT o.id, ' . (ogrp_ready() ? 'o.group_id' : 'NULL AS group_id') . ', o.user_id AS uid0, o.order_code, o.created_at, o.total_amount, o.payment_method, o.user_id, u.name AS taker, u.username AS taker_un, st.name AS stall_name FROM orders o JOIN users u ON u.id = o.user_id JOIN stalls st ON st.id = o.stall_id WHERE ' . suspect_scope_sql($me, $par) . ' AND ' . suspect_is_sql('o') . ($day ? day_sql('o.created_at', $day, $par) : '');
+    $q = $pdo->prepare($sql . ' ORDER BY o.created_at DESC LIMIT 300'); $q->execute($par); $rows = $q->fetchAll();
+    if (!$rows) return [];
+    $in = implode(',', array_map(fn($r) => (int)$r['id'], $rows));
+    $lq = $pdo->query("SELECT order_id, item_name, qty, delivered_qty FROM order_items WHERE order_id IN ($in) ORDER BY id")->fetchAll();
+    $by = []; foreach ($lq as $l) $by[(int)$l['order_id']][] = $l;
+    foreach ($rows as &$r) $r['lines'] = $by[(int)$r['id']] ?? []; unset($r);
+    // a combined coupon is saved as one order per category: show the WHOLE coupon (the other parts' items too), like the Refund page does
+    $gids = array_values(array_unique(array_filter(array_map(fn($r) => (int)($r['group_id'] ?? 0), $rows))));
+    if ($gids) {
+        $gq = $pdo->query('SELECT o.group_id, o.user_id, o.id AS oid, oi.item_name, oi.qty, oi.delivered_qty FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.group_id IN (' . implode(',', $gids) . ') ORDER BY o.id, oi.id')->fetchAll();
+        $gl = []; foreach ($gq as $l) $gl[(int)$l['group_id'] . '-' . (int)$l['user_id']][] = $l;
+        foreach ($rows as &$r) {
+            if (empty($r['group_id'])) continue;
+            foreach ($gl[(int)$r['group_id'] . '-' . (int)$r['uid0']] ?? [] as $l) if ((int)$l['oid'] !== (int)$r['id']) { $l['other'] = 1; $r['lines'][] = $l; }
+        } unset($r);
+    }
+    return $rows;
+}
+function suspect_count(PDO $pdo, array $me): int {
+    if (!suspect_on()) return 0;
+    $sql = 'SELECT COUNT(*) FROM orders o WHERE ' . suspect_scope_sql($me, $par) . ' AND ' . suspect_is_sql('o');
+    $q = $pdo->prepare($sql); $q->execute($par); return (int)$q->fetchColumn();
+}
+/** the order is suspected and the cashier may see it */
+function suspect_find(PDO $pdo, array $me, int $orderId): ?array {
+    $sql = 'SELECT o.* FROM orders o WHERE o.id = ? AND ' . suspect_scope_sql($me, $par) . ' AND ' . suspect_is_sql('o'); array_unshift($par, $orderId);
+    $q = $pdo->prepare($sql); $q->execute($par); $r = $q->fetch();
+    return $r ?: null;
+}
+/** Revert: the order becomes a normal order again and holds its packets again - only when the stall still has them. Throws RuntimeException. */
+function suspect_revert(PDO $pdo, array $me, int $orderId): void {
+    $pdo->beginTransaction();
+    try {
+        $o = suspect_find($pdo, $me, $orderId);
+        if (!$o) throw new RuntimeException(t('susp.err_nf'));
+        $q = $pdo->prepare('SELECT item_id, item_name, SUM(qty - delivered_qty) rest FROM order_items WHERE order_id = ? AND delivered_qty < qty GROUP BY item_id, item_name'); $q->execute([$orderId]);
+        $lines = $q->fetchAll();
+        $ids = array_map(fn($l) => (int)$l['item_id'], $lines);
+        if ($ids) {
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $pdo->prepare("SELECT item_id FROM stall_items WHERE stall_id = ? AND item_id IN ($ph) ORDER BY item_id FOR UPDATE")->execute(array_merge([(int)$o['stall_id']], $ids));   // lock the stock rows (same order as the order taking)
+        }
+        foreach ($lines as $l) {
+            $s = $pdo->prepare('SELECT stock FROM stall_items WHERE stall_id = ? AND item_id = ?'); $s->execute([(int)$o['stall_id'], (int)$l['item_id']]); $stock = (int)$s->fetchColumn();
+            $h = $pdo->prepare('SELECT COALESCE(SUM(oi.qty - oi.delivered_qty), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.item_id = ? AND o.stall_id = ? AND oi.delivered_qty < oi.qty' . suspect_not_sql('o'));
+            $h->execute([(int)$l['item_id'], (int)$o['stall_id']]); $held = (int)$h->fetchColumn();
+            $left = max(0, $stock - $held);
+            if ((int)$l['rest'] > $left) throw new RuntimeException(t('susp.err_stock', ['name' => $l['item_name'], 'need' => (int)$l['rest'], 'n' => $left]));
+        }
+        $pdo->prepare('UPDATE orders SET suspect_off = 1, suspect_off_at = NOW(), suspect_off_by = ? WHERE id = ?')->execute([(int)$me['id'], $orderId]);
+        $pdo->commit();
+    } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+}
+/** Stall report: number + amount of the suspected orders of the stalls in the period (business dates). $oCat = cat_pick_sql('o.category', ...) */
+function suspect_summary(PDO $pdo, array $stallIds, string $from, string $to, string $oCat = ''): array {
+    if (!suspect_on() || !$stallIds) return ['n' => 0, 'amt' => 0.0];
+    $in = implode(',', array_map('intval', $stallIds)); $H = (int)DAY_ROLLOVER_HOUR;
+    $q = $pdo->prepare("SELECT COUNT(*) n, COALESCE(SUM(o.total_amount), 0) amt FROM orders o WHERE o.stall_id IN ($in) AND o.created_at >= DATE_ADD(?, INTERVAL $H HOUR) AND o.created_at < DATE_ADD(?, INTERVAL " . (24 + $H) . " HOUR) AND " . suspect_is_sql('o') . $oCat);
+    $q->execute([$from, $to]); $r = $q->fetch();
+    return ['n' => (int)$r['n'], 'amt' => round((float)$r['amt'], 2)];
+}

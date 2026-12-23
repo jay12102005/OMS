@@ -1,0 +1,281 @@
+/* User panel: items (live stock), cart, summary, order ID + QR, place order, print receipt */
+(() => {
+  const {t, esc, money, weight, wtSep, toast, get, post, qr, printReceipt} = OMS;
+  const API = PAGE.api, LOW = PAGE.low || 5;
+  let ITEMS = PAGE.items, byId = {};
+  const gv = OMS.giveInit('giveBox'); gv.set(PAGE.gives);   // Book: stock-only items the cashier may give with the order
+  const index = () => { byId = {}; ITEMS.forEach(i => byId[i.id] = i); };
+  index();
+
+  let cart = {};
+  try { cart = JSON.parse(sessionStorage.getItem('oms_cart') || '{}'); } catch (e) {}
+
+  // Book stall: combo GROUPS. Any N pieces of a group (one item N times or different items) = one combo at the group discount %; the pieces that do not fill a combo
+  // are sold at the item's own discount. The cashier only picks the free coupon of each formed combo (group id -> [coupon id or 0, ...]).
+  const BOOK = !!PAGE.book, COUPONS = PAGE.coupons || [], LEFT = PAGE.left || 'low';
+  // an item whose combo count is used up (left = 0) is no longer part of the group: it sells at its own item discount
+  const prepCombos = cs => (cs || []).map(g => ({...g, items: g.items.filter(x => x.left !== 0 || x.req)})).filter(g => g.items.length);
+  let COMBOS = prepCombos(PAGE.combos);
+  const r2 = v => Math.round(v * 100) / 100;
+  const sp = i => r2(i.price * (1 - Math.min(100, Math.max(0, i.discount_pct || 0)) / 100));   // price of one piece after the item discount
+  const gOf = id => COMBOS.find(g => g.items.some(x => x.item_id === +id));
+  // which pieces of the group stay INSIDE a combo (same algorithm as combo_split() / combo_alloc() in includes/cash.php). An item can be in SEVERAL groups: the groups are served one after the other
+  // (menu order), each takes its pieces from what is still left in the cart. Compulsory items (x.req): a combo is formed only when every one of them is in the cart (each combo takes one of each).
+  function splitG(g, rem) {
+    const pr = {}, pcs = {}, req = [];
+    g.items.forEach(x => { const q = rem[x.item_id] || 0; pcs[x.item_id] = x.left != null ? Math.min(q, x.left) : q; pr[x.item_id] = byId[x.item_id] ? byId[x.item_id].price : 0; if (x.req) req.push(x.item_id); });
+    const ids = Object.keys(pcs).map(Number).sort((a, b) => a - b), inn = {}; let k = null;
+    const all = ids.reduce((s, id) => s + pcs[id], 0);
+    if (req.length) {
+      k = Math.floor(all / g.pick); if (req.length > g.pick) k = 0; req.forEach(r => { k = Math.min(k, pcs[r] || 0); });
+      if (k < 1) return {inn: {}, k: 0, left: all};
+      req.forEach(r => { inn[r] = k; pcs[r] -= k; });
+    }
+    const pl = []; let n = 0; ids.forEach(id => { for (let c = 0; c < pcs[id]; c++) pl.push({id, p: pr[id], n: n++}); });
+    const tot = pl.length, take = k === null ? tot - tot % g.pick : k * g.pick - k * req.length, r = tot - take;
+    pl.sort((a, b) => b.p - a.p || a.n - b.n);
+    const st = LEFT === 'high' ? 0 : LEFT === 'medium' ? Math.floor((tot - r) / 2) : tot - r;
+    pl.forEach((x, c) => { if (c >= st && c < st + r) return; inn[x.id] = (inn[x.id] || 0) + 1; });
+    const used = Object.values(inn).reduce((s, v) => s + v, 0);
+    return {inn, k: Math.floor(used / g.pick), left: all - used};
+  }
+  let acache = null;
+  const allocAll = () => {
+    const key = JSON.stringify(cart) + '|' + COMBOS.length + '|' + LEFT;
+    if (acache && acache.key === key) return acache.val;
+    const rem = {...cart}, val = {};
+    COMBOS.forEach(g => { const sc = splitG(g, rem); Object.keys(sc.inn).forEach(id => { rem[id] -= sc.inn[id]; }); val[g.id] = sc; });
+    acache = {key, val}; return val;
+  };
+  const split = g => allocAll()[g.id] || {inn: {}, k: 0, left: 0};
+  const piece = (i, g) => r2(i.price * (1 - g.disc / 100));   // one piece inside the combo g
+  // free coupons: small cards above the items, one per coupon; a tap gives one (at most one per formed combo)
+  let cc = {};
+  try { cc = JSON.parse(sessionStorage.getItem('oms_cc') || '{}'); } catch (e) {}
+  const totalK = () => COMBOS.reduce((s, g) => s + (g.items.some(x => cart[x.item_id]) ? split(g).k : 0), 0);
+  const ccSum = () => Object.values(cc).reduce((a, b) => a + b, 0);
+  const fitCc = () => { const K = totalK(); let sum = 0; Object.keys(cc).forEach(id => { const n = COUPONS.some(p => p.id === +id) ? Math.min(cc[id], Math.max(0, K - sum)) : 0; if (n > 0) { cc[id] = n; sum += n; } else delete cc[id]; }); return K; };
+  const ccBuild = () => {   // [{id: group id, coupons: [...]}] : the given coupons are spread over the groups by the combos each formed
+    const list = []; Object.keys(cc).forEach(id => { for (let k = 0; k < cc[id]; k++) list.push(+id); });
+    const out = []; COMBOS.forEach(g => { const kg = g.items.some(x => cart[x.item_id]) ? split(g).k : 0; const take = list.splice(0, kg); if (take.length) out.push({id: g.id, coupons: take}); });
+    return out;
+  };
+  let cpBox = null;
+  // desktop: above the items; phone / narrow screen (the summary sits under the items): right above the Order Summary
+  function placeBox() { const sm = document.getElementById('summary'); if (window.matchMedia('(max-width:860px)').matches && sm) sm.parentNode.insertBefore(cpBox, sm); else el.list.parentNode.insertBefore(cpBox, el.list); }
+  function renderCoupons() {
+    if (!BOOK || !COMBOS.length) return;
+    if (!cpBox) { cpBox = document.createElement('div'); cpBox.className = 'cp-cards'; placeBox(); try { matchMedia('(max-width:860px)').addEventListener('change', placeBox); } catch (x) {}
+      cpBox.addEventListener('click', e => { const b = e.target.closest('[data-cc]'); if (!b || b.disabled) return; const id = b.dataset.cc, d = +b.dataset.d; if (d > 0 && ccSum() >= fitCc()) return; cc[id] = Math.max(0, (cc[id] || 0) + d); if (!cc[id]) delete cc[id]; try { sessionStorage.setItem('oms_cc', JSON.stringify(cc)); } catch (x) {} render(); }); }
+    const K = fitCc(), g = ccSum();
+    try { sessionStorage.setItem('oms_cc', JSON.stringify(cc)); } catch (x) {}
+    if (!COUPONS.length) { cpBox.innerHTML = ''; return; }   // no free coupon set up: nothing to show
+    cpBox.innerHTML = `<div class="cp-head">🎟 <b>${esc(t('js.cp_title'))}</b> <span class="badge ${K > g ? 'b-green' : 'b-blue'}">${esc(t('js.cp_given', {g, k: K}))}</span></div><div class="cp-row">`
+      + COUPONS.map(p => { const n = cc[p.id] || 0; return `<div class="cp-card ${n ? 'on' : ''}"><button type="button" class="cp-add" data-cc="${p.id}" data-d="1" ${K > g ? '' : 'disabled'}><span class="cp-name">${esc(p.name)}</span>${n ? `<span class="cp-n">${n}</span>` : ''}</button>${n ? `<button type="button" class="cp-sub" data-cc="${p.id}" data-d="-1" aria-label="−">−</button>` : ''}</div>`; }).join('') + `</div>`;
+  }
+
+  let pack = {};   // item id -> true when the user ticked packaging
+  try { pack = JSON.parse(sessionStorage.getItem('oms_pack') || '{}'); } catch (e) {}
+  let code = '', lastOrder = null, placing = false, lastStockJson = JSON.stringify([ITEMS, COMBOS, PAGE.gives || []]);
+  const $ = id => document.getElementById(id);
+  // the sticky summary starts right below the header (header height goes into a CSS variable)
+  const setHdr = () => { const h = document.querySelector('.topbar'); if (h) document.documentElement.style.setProperty('--hdr', h.offsetHeight + 'px'); };
+  setHdr(); window.addEventListener('resize', setHdr);
+  const el = {list: $('itemList'), lines: $('cartLines'), qty: $('tQty'), wt: $('tWeight'), amt: $('tAmount'),
+              code: $('orderCode'), qr: $('qrBox'), place: $('btnPlace'), print: $('btnPrint'), placed: $('placedBox'), search: $('search')};
+
+  const save = () => { try { sessionStorage.setItem('oms_cart', JSON.stringify(cart)); sessionStorage.setItem('oms_pack', JSON.stringify(pack)); } catch (e) {} };
+  const pk = i => (pack[i.id] && i.pack_charge > 0 ? i.pack_charge : 0);   // packing is added after the discount (never discounted)
+  const unitPrice = i => (BOOK ? sp(i) : i.price) + pk(i);
+
+  // Adjusts the cart to the stock (item removed / stock decreased). Returns true if anything changed.
+  function clampCart() {
+    let changed = false;
+    Object.keys(cart).forEach(k => {
+      const i = byId[k];
+      if (!i || i.stock < 1 || i.stopped || !(cart[k] > 0)) { delete cart[k]; changed = true; }
+      else if (cart[k] > i.stock) { cart[k] = i.stock; changed = true; }
+    });
+    Object.keys(pack).forEach(k => { if (!cart[k] || !byId[k] || !(byId[k].pack_charge > 0)) { delete pack[k]; changed = true; } });
+    if (changed) save();
+    return changed;
+  }
+  clampCart();
+
+  function change(id, delta) {
+    const i = byId[id]; if (!i) return;
+    let n = (cart[id] || 0) + delta;
+    if (delta > 0 && i.stopped) return toast(t('api.item_stopped', {name: i.name}), 'error');
+    if (delta > 0 && n > i.stock) return toast(t('js.only_n', {name: i.name, n: i.stock}), 'error');
+    n = Math.min(999, n);
+    if (n <= 0) { delete cart[id]; delete pack[id]; } else cart[id] = n;
+    save(); render();
+  }
+
+  // Card badges: "Stall stock" (the stall's real stock) and "Unsold" (ordered, not yet delivered). The colour follows what can still be ordered (stock - unsold).
+  const stockTag = (s, stopped, total, unsold) => {
+    if (stopped) return `<span class="stock stock-out">${esc(t('js.stopped'))}</span>`;
+    const cls = s < 1 ? 'stock-out' : s <= LOW ? 'stock-low' : 'stock-ok';
+    return `<span class="stock ${cls}">${esc(t('js.stall_stock', {n: total}))}</span><span class="stock stock-unsold">${esc(t('js.unsold', {n: unsold}))}</span>`;
+  };
+
+  // Item card = one button: every click adds 1 quantity to the cart (count in the card corner + in the summary)
+  const cardHtml = (i, inGroup) => {
+    const n = cart[i.id] || 0, out = i.stock < 1 || !!i.stopped;
+    const g = inGroup && typeof inGroup === 'object' ? inGroup : null;
+    const alone = i.discount_pct > 0 ? `<s class="muted small">${money(i.price)}</s> ${money(sp(i))} <span class="badge b-green">−${+i.discount_pct}%</span>` : money(i.price);
+    const rq = g && (g.items.find(x => x.item_id === i.id) || {}).req ? ` <span class="badge b-amber">✔ ${esc(t('js.combo_req_item'))}</span>` : '';
+    const price = !BOOK ? `<span class="item-price">${money(i.price)}</span>`
+      : g ? `<span class="item-price">${g.disc > 0 ? `<s class="muted small">${money(i.price)}</s> ${money(piece(i, g))} <span class="badge b-green">🎁 −${+g.disc}%</span>` : money(i.price)}</span><span class="item-alone muted small">${esc(t('js.combo_alone'))}: ${alone}</span>${rq}`
+      : `<span class="item-price">${alone}</span>`;
+    return `<button type="button" class="item-card ${n ? 'in-cart' : ''} ${out ? 'is-out' : ''}" data-act="inc" data-id="${i.id}" ${out ? 'disabled' : ''}
+          aria-label="${esc(t('shop.add_aria', {name: i.name}) + (n ? ', ' + t('shop.in_cart', {n}) : ''))}">
+        ${n ? `<span class="item-count">${n}</span>` : ''}
+        ${(i.counters || []).length ? `<span class="item-counter">${esc((i.counters.length > 1 ? t('th.counters') : t('th.counter')) + ' ' + i.counters.join(', '))}</span>` : ''}
+        <span class="item-name">${esc(i.name)}</span>
+        ${price}
+        ${stockTag(i.stock, i.stopped, i.stall_stock ?? i.stock, i.unsold || 0)}
+      </button>`;
+  };
+  // a cashier with several categories: the items are shown category by category (a heading + its items), not mixed
+  const MULTI = PAGE.catn && Object.keys(PAGE.catn).length > 1;
+  const byCat = arr => Object.keys(PAGE.catn).map(c => {
+    const its = arr.filter(i => i.category === c);
+    return its.length ? `<div class="grp-head cat-head"><b>${esc(PAGE.catn[c])}</b></div><div class="grp-items">${its.map(i => cardHtml(i, false)).join('')}</div>` : '';
+  }).join('');
+  function renderItems() {
+    const q = el.search.value.trim().toLowerCase();
+    const list = ITEMS.filter(i => i.name.toLowerCase().includes(q));
+    if (!BOOK || !COMBOS.length) {
+      el.list.innerHTML = (MULTI ? byCat(list) : list.map(i => cardHtml(i, false)).join('')) || (ITEMS.length ? `<p class="empty">${esc(t('shop.none_found'))}</p>` : '');
+      return;
+    }
+    // Book: every item of the menu is shown - the items of a combo group together under their group, the other items below
+    let h = '';
+    const shown = COMBOS.map(g => ({g, its: list.filter(i => gOf(i.id) === g)})).filter(x => x.its.length || list.length === ITEMS.length);   // an item is shown ONCE (under the first combo it belongs to); every combo still works in the background (summary)
+    if (shown.length) {   // ALL combo lines on top (side by side on a PC), then the items of the combos
+      const head = g => { const sc = split(g); return `<div class="grp-head"><b>🎁 ${esc(g.name)}</b> <span class="badge b-green">${esc(t('js.combo_pick', {n: g.pick, d: +g.disc}))}</span>${g.items.some(x => x.req) ? ` <span class="badge b-amber">${esc(t(g.items.every(x => x.req) ? 'js.combo_req_all' : 'js.combo_req_some'))}</span>` : ''}${sc.k ? ` <span class="badge b-blue">${esc(t('js.combo_formed', {n: sc.k}))}</span>` : ''}</div>`; };
+      const cards = shown.map(x => x.its.map(i => cardHtml(i, COMBOS.filter(c => c.items.some(y => y.item_id === i.id)).length > 1 ? {...x.g, disc: 0} : x.g)).join('')).join('');
+      h += `<div class="grp-row">${shown.map(x => head(x.g)).join('')}</div>` + (`<div class="grp-items">${cards}</div>`);
+    }
+    const rest = list.filter(i => !gOf(i.id));
+    if (rest.length) h += (COMBOS.length ? `<div class="grp-head"><b>${esc(t('js.combo_other'))}</b></div>` : '') + (MULTI ? byCat(rest) : `<div class="grp-items">${rest.map(i => cardHtml(i, false)).join('')}</div>`);
+    el.list.innerHTML = h || (ITEMS.length ? `<p class="empty">${esc(t('shop.none_found'))}</p>` : '');
+  }
+
+  function renderCart() {
+    const ids = Object.keys(cart);
+    let tq = 0, tw = 0, ta = 0, ls = 0;   // ls = the same cart at list prices (for the 'you saved' line)
+    const sel = {};   // group id -> split result
+    if (BOOK) COMBOS.forEach(g => { if (g.items.some(x => cart[x.item_id])) { const sc0 = split(g); if (sc0.k > 0) sel[g.id] = sc0; } });   // only the combos that are really formed are shown; the rest is sold as plain items
+    const outRows = [];   // Book: pieces sold outside the combo, shown below the combo block
+    const qtyBtns = (id, n, i, shown = n) => `<div class="qty qty-sm"><button data-act="dec" data-id="${id}" aria-label="${esc(t('sum.dec'))}">−</button><span>${shown}</span><button data-act="inc" data-id="${id}" aria-label="${esc(t('sum.inc'))}" ${n >= i.stock ? 'disabled' : ''}>+</button></div>`;
+    const seen = {}, totIn = id => COMBOS.reduce((s, g) => s + ((sel[g.id] && sel[g.id].inn[id]) || 0), 0);
+    const line = (id, g) => {
+      const i = byId[id], n = cart[id];
+      if (g) {   // item of a combo group (it can be in several groups): the part inside THIS combo at the group discount, the rest at the item's own discount
+        const inC = (sel[g.id].inn[id] || 0), tin = totIn(id), out = n - tin, pp = pk(i), pin = piece(i, g) + pp, pout = sp(i) + pp, hasPk = i.pack_charge > 0, first = !seen[id];
+        const disc = i.discount_pct > 0 ? ' (−' + (+i.discount_pct) + '%)' : '';
+        if (first) {
+          seen[id] = 1; tq += n; tw += n * i.weight; ta += out * pout; ls += n * (i.price + pp);
+          // the pieces OUTSIDE every combo (leftover or the item's combo count is used up) are shown as a separate line, with the item's own discount
+          if (out > 0) outRows.push(`<div class="cart-line cart-out"><div class="cl-name">${esc(i.name)} <span class="badge b-grey">${esc(t('js.out_combo'))}</span><small>${money(pout)} × ${out}${disc}</small></div>${qtyBtns(id, n, i, out)}<div class="cl-total">${money(out * pout)}</div></div>`);
+        }
+        ta += inC * pin;
+        if (!inC) return '';
+        const packLbl = hasPk && first ? `<label class="pack-chk"><input type="checkbox" data-pack="${id}" ${pack[id] ? 'checked' : ''}> 📦 ${esc(t('sum.pack', {amt: money(i.pack_charge)}))}</label>` : '';
+        return `<div class="cart-line">
+          <div class="cl-name">${esc(i.name)} <span class="badge b-green">🎁 ${esc(t('js.in_combo'))}</span><small>${money(pin)} × ${inC}${out ? ' · ' + n + ' = ' + tin + ' 🎁 + ' + out : ''}${first ? wtSep(i.weight * n) : ''}</small>${packLbl}</div>
+          ${qtyBtns(id, n, i, inC)}<div class="cl-total">${money(inC * pin)}</div></div>`;
+      }
+      const up = unitPrice(i), hasPack = i.pack_charge > 0;
+      tq += n; tw += n * i.weight; ta += n * up; ls += n * (i.price + pk(i));
+      return `<div class="cart-line">
+        <div class="cl-name">${esc(i.name)}<small>${money(up)} × ${n}${wtSep(i.weight * n)}</small>${hasPack ? `<label class="pack-chk"><input type="checkbox" data-pack="${id}" ${pack[id] ? 'checked' : ''}> 📦 ${esc(t('sum.pack', {amt: money(i.pack_charge)}))}</label>` : ''}</div>
+        ${qtyBtns(id, n, i)}<div class="cl-total">${money(up * n)}</div>
+      </div>`;
+    };
+    let h = '';
+    if (BOOK) COMBOS.forEach(g => {   // one block per group that has pieces in the cart: its items, then how many combos are formed (+ a free coupon for each)
+      if (!sel[g.id]) return;
+      const sc = sel[g.id];
+      h += `<div class="grp-cart"><div class="grp-cart-h">🎁 <b>${esc(g.name)}</b> <span class="badge b-green">${esc(t('js.combo_pick', {n: g.pick, d: +g.disc}))}</span></div>`
+        + g.items.filter(x => cart[x.item_id]).map(x => line(String(x.item_id), g)).join('')
+        + `<div class="grp-note">${sc.k ? esc(t('js.combo_formed', {n: sc.k})) : esc(g.items.some(x => x.req) ? t('js.combo_need_req', {n: g.pick, items: g.items.filter(x => x.req).map(x => x.name).join(', ')}) : t('js.combo_need', {n: g.pick}))}${sc.left && sc.k ? ' · ' + esc(t('js.combo_left', {n: sc.left})) : ''}</div></div>`;
+    });
+    h += outRows.join('');
+    h += ids.filter(id => !(BOOK && totIn(id) > 0)).map(id => line(id)).join('');   // not inside any formed combo = a plain item (its own discount)
+    if (BOOK) { fitCc(); const gv = COUPONS.filter(p => cc[p.id]).map(p => `${esc(p.name)} × ${cc[p.id]}`).join(', '); if (gv) h += `<div class="grp-note">🎟 ${gv}</div>`; }
+    if (BOOK && h && ls - ta > 0.004) h += `<div class="save-note">💚 ${esc(t('rec.you_saved'))}: <b>${money(ls - ta)}</b></div>`;
+    el.lines.innerHTML = h || `<p class="empty">${esc(t('sum.empty'))}</p>`;
+    el.qty.textContent = tq; el.wt.textContent = weight(tw); el.amt.textContent = money(ta);
+    el.place.disabled = !ids.length || placing;
+    renderCoupons();
+  }
+
+  function render() { renderItems(); renderCart(); }
+
+  // Live refresh of stock/price (the count stays correct after other users' orders)
+  async function refreshStock(announce = true) {
+    try {
+      const r = await get(API + '?action=stock');
+      const json = JSON.stringify([r.items, r.combos || [], r.gives || []]);
+      if (json === lastStockJson) return;
+      lastStockJson = json; gv.set(r.gives); ITEMS = r.items; COMBOS = prepCombos(r.combos); acache = null; index();
+      if (clampCart() && announce) toast(t('js.cart_adjusted'), 'error');
+      render();
+    } catch (e) { /* network issue: try again on the next poll */ }
+  }
+
+  async function newCode() {
+    try { setCode((await get(API + '?action=new_code')).code); } catch (e) { toast(e.message, 'error'); }
+  }
+  function setCode(c) { code = c; el.code.textContent = c; qr(el.qr, c, 96); }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if (b && !b.disabled) change(b.dataset.id, b.dataset.act === 'inc' ? 1 : -1);
+  });
+  document.addEventListener('change', e => {
+    const c = e.target.closest('[data-pack]'); if (!c) return;
+    if (c.checked) pack[c.dataset.pack] = true; else delete pack[c.dataset.pack];
+    save(); renderCart();
+  });
+  el.search.addEventListener('input', renderItems);
+
+  el.place.addEventListener('click', async () => {
+    const lines = Object.keys(cart).map(id => ({id: +id, qty: cart[id]}));
+    const combos = BOOK ? ccBuild() : [];
+    if (!lines.length) return toast(t('js.cart_empty'), 'error');
+    const payment = document.querySelector('input[name="payment"]:checked')?.value;
+    if (!payment) return toast(t('js.pick_payment'), 'error');
+    placing = true; el.place.disabled = true; el.place.textContent = t('js.placing');
+    try {
+      const r = await post(API + '?action=place', {code, payment, items: lines, combos, give: gv.build(), pack: Object.keys(pack).filter(k => cart[k])});
+      lastOrder = r.order;
+      cart = {}; pack = {}; cc = {}; gv.clear(); save();
+      el.print.disabled = false;
+      el.placed.hidden = false;
+      el.placed.innerHTML = t('js.placed', {code: esc(lastOrder.code), amount: money(lastOrder.total_amount), pay: t('pay.' + lastOrder.payment)});
+      toast(t('js.placed_toast'), 'success');
+      placing = false;
+      await Promise.all([refreshStock(false), newCode()]);   // show the decreased stock immediately
+      render();
+    } catch (e) {
+      toast(e.message, 'error');
+      placing = false;
+      await refreshStock();                                   // the stock was wrong, so show the new one
+    } finally {
+      placing = false;
+      el.place.textContent = t('sum.place');
+      render();
+    }
+  });
+
+  el.print.addEventListener('click', () => { if (lastOrder && !el.print.disabled) { el.print.disabled = true; printReceipt(lastOrder); } });   // one print per order: the button goes OFF after the click, the next order switches it ON again
+
+  render();
+  newCode();
+  setTimeout(() => setInterval(() => { if (!placing && !document.hidden) refreshStock(); }, 8000), Math.random() * 8000);   // random start: all cashiers do not ask in the same second (the gap stays 8 s)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStock(); });
+})();
