@@ -25,6 +25,7 @@ try {
         $where = seller_scope_sql($status === 'open'); $params = [$me['id']];
         if ($q !== '') { $where .= ' AND (LOWER(o.order_code) LIKE ? OR u.name LIKE ?' . (ogrp_ready() ? ' OR (o.group_id IS NOT NULL AND o.group_id IN (SELECT g.group_id FROM orders g WHERE LOWER(g.order_code) LIKE ?))' : '') . ')'; $params[] = '%' . strtolower($q) . '%'; $params[] = '%' . $q . '%'; if (ogrp_ready()) $params[] = '%' . strtolower($q) . '%'; }   // (the event filter is inside seller_scope_sql)
         if ($status !== 'open') { $day = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['day'] ?? '')) ? (string)$_GET['day'] : business_date(); [$d1, $d2] = day_window($day); $where .= ' AND o.created_at >= ? AND o.created_at < ?'; $params[] = $d1; $params[] = $d2; }   // All orders: one day (today by default)
+        else { $where .= ' AND o.created_at >= ?'; $params[] = today_start(); }   // Pending: only today's coupons (a new day starts new); an older one is found by its code or in All orders with its date
         $limit = max(20, min(500, (int)($_GET['limit'] ?? 100)));
         $c = $pdo->prepare("SELECT COUNT(*) FROM orders o JOIN users u ON u.id = o.user_id WHERE $where"); $c->execute($params);
         $total = (int)$c->fetchColumn();
@@ -73,7 +74,7 @@ try {
                 $pdo->beginTransaction();
                 if (suspect_on()) { $sq = $pdo->prepare('SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.id = ? AND ' . suspect_is_sql('o')); $sq->execute([$itemId]); if ($sq->fetchColumn()) throw new RuntimeException(t('susp.seller_blocked', ['t' => suspect_limit_label()])); }
                 // the item must be assigned to this seller (the order may come from any stall while Order interference is ON; from his own stall only when it is OFF)
-                $st = $pdo->prepare('SELECT oi.id, oi.order_id, oi.item_id, oi.qty, oi.delivered_qty FROM (SELECT ? AS sid) p JOIN order_items oi ON oi.id = ? JOIN orders oo ON oo.id = oi.order_id
+                $st = $pdo->prepare('SELECT oi.id, oi.order_id, oi.item_id, oi.item_name, oi.qty, oi.delivered_qty, oo.created_at FROM (SELECT ? AS sid) p JOIN order_items oi ON oi.id = ? JOIN orders oo ON oo.id = oi.order_id
                                      WHERE ' . eff_seller_sql('oi.item_id', biz_day_sql('oo.created_at'), 'p.sid') . seller_stall_sql('oo.stall_id', 'p.sid') . ' FOR UPDATE');
                 $st->execute([$me['id'], $itemId]);
                 $row = $st->fetch();
@@ -82,6 +83,8 @@ try {
                 if ($pending < 1) throw new RuntimeException(t('api.already'));
                 if ($qty > $pending) throw new RuntimeException(t('api.only_pending', ['n' => $pending]));
 
+                // a coupon of an older day holds no stock: it may only take what today's coupons do not need
+                if ($row['created_at'] < today_start()) stall_free_guard($pdo, (int)$me['stall_id'], (int)$row['item_id'], $qty, (string)$row['item_name']);
                 // the sale reduces the stock of the SELLER'S stall
                 $dec = $pdo->prepare('UPDATE stall_items SET stock = stock - ? WHERE item_id = ? AND stall_id = ? AND stock >= ?');
                 $dec->execute([$qty, (int)$row['item_id'], (int)$me['stall_id'], $qty]);

@@ -55,7 +55,7 @@ function gdr_run(string $day, bool $force = false): int {
         if ($claim->rowCount() !== 1) return 0;   // already done for this day (only one request does it)
         $in = implode(',', $ids);
         $res = [];
-        foreach ($pdo->query("SELECT o.stall_id s, oi.item_id i, SUM(oi.qty - oi.delivered_qty) q FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.is_open = 1 AND oi.item_id IN ($in) GROUP BY o.stall_id, oi.item_id")->fetchAll() as $r) $res[(int)$r['s']][(int)$r['i']] = (int)$r['q'];   // stock the open (not yet delivered) orders still need stays in the stall
+        foreach ($pdo->query("SELECT o.stall_id s, oi.item_id i, SUM(oi.qty - oi.delivered_qty) q FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.is_open = 1 AND o.created_at >= '" . gdr_window($day)[0] . "' AND oi.item_id IN ($in) GROUP BY o.stall_id, oi.item_id")->fetchAll() as $r) $res[(int)$r['s']][(int)$r['i']] = (int)$r['q'];   // stock the open (not yet delivered) orders of this day still need stays in the stall (older coupons hold nothing)
         $fig = gdr_figures($pdo, $day); $n = 0;
         $rows = $pdo->query("SELECT si.stall_id, si.item_id, si.stock, i.name FROM stall_items si JOIN items i ON i.id = si.item_id WHERE si.item_id IN ($in) AND si.stock > 0")->fetchAll();
         $take = $pdo->prepare('UPDATE stall_items SET stock = stock - ? WHERE stall_id = ? AND item_id = ? AND stock >= ?');

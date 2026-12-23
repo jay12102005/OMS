@@ -57,6 +57,10 @@ function suspect_cutoff(): string { return date('Y-m-d H:i:s', max(now_ts() - su
 function suspect_not_sql(string $a = 'o'): string {
     return suspect_on() ? " AND ($a.suspect_off = 1 OR $a.created_at > '" . suspect_cutoff() . "')" : '';
 }
+/** Every business day starts new (another menu, new stock): only the coupons taken TODAY hold packets. An older coupon that nobody came for holds nothing any more. */
+function today_start(): string { return day_window(business_date())[0]; }
+/** SQL part: the order (alias $a) holds its undelivered packets = taken today and not suspected. Used wherever the free stock is counted. */
+function held_sql(string $a = 'o'): string { return " AND $a.created_at >= '" . today_start() . "'" . suspect_not_sql($a); }
 /** an ORDER that is not suspected (a fully delivered old order is never suspected, so a seller still finds it in "All orders" / by scan). For queries on whole orders; the line queries above only look at open lines */
 function suspect_not_order_sql(string $a = 'o'): string { return suspect_on() ? ' AND NOT ' . suspect_is_sql($a) : ''; }
 function suspect_open_sql(string $a = 'o'): string {
@@ -121,7 +125,7 @@ function suspect_revert(PDO $pdo, array $me, int $orderId): void {
         }
         foreach ($lines as $l) {
             $s = $pdo->prepare('SELECT stock FROM stall_items WHERE stall_id = ? AND item_id = ?'); $s->execute([(int)$o['stall_id'], (int)$l['item_id']]); $stock = (int)$s->fetchColumn();
-            $h = $pdo->prepare('SELECT COALESCE(SUM(oi.qty - oi.delivered_qty), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.item_id = ? AND o.stall_id = ? AND oi.delivered_qty < oi.qty' . suspect_not_sql('o'));
+            $h = $pdo->prepare('SELECT COALESCE(SUM(oi.qty - oi.delivered_qty), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.item_id = ? AND o.stall_id = ? AND oi.delivered_qty < oi.qty' . held_sql('o'));
             $h->execute([(int)$l['item_id'], (int)$o['stall_id']]); $held = (int)$h->fetchColumn();
             $left = max(0, $stock - $held);
             if ((int)$l['rest'] > $left) throw new RuntimeException(t('susp.err_stock', ['name' => $l['item_name'], 'need' => (int)$l['rest'], 'n' => $left]));

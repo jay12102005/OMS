@@ -160,7 +160,7 @@ function seller_off_finalize(PDO $pdo, int $sid = 0, string $cat = ''): int {
     $up = $pdo->prepare('UPDATE order_items SET delivered_qty = qty WHERE id = ?');
     $de = $pdo->prepare('INSERT INTO deliveries (order_item_id, qty, delivered_by, delivered_at) VALUES (?,?,?,?)');
     $st = $pdo->prepare('UPDATE stall_items SET stock = GREATEST(stock - ?, 0) WHERE item_id = ? AND stall_id = ?');
-    foreach ($rows->fetchAll() as $r) { $up->execute([$r['id']]); $de->execute([$r['id'], $r['rest'], $r['user_id'], $r['created_at']]); $st->execute([$r['rest'], $r['item_id'], $r['stall_id']]); $n++; }
+    foreach ($rows->fetchAll() as $r) { $up->execute([$r['id']]); $de->execute([$r['id'], $r['rest'], $r['user_id'], $r['created_at']]); if ($r['created_at'] >= today_start()) $st->execute([$r['rest'], $r['item_id'], $r['stall_id']]); $n++; }   // a coupon of an older day never takes from today's stock
     return $n;
 }
 function cash_cats_on(): array { return array_values(array_diff(cat_all(), cash_cats_off())); }
