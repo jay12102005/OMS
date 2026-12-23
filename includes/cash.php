@@ -64,7 +64,7 @@ function setting_set(string $k, string $v): void {
 }
 function app_settings_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW TABLES LIKE 'event_settings'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW TABLES LIKE 'event_settings'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 
@@ -74,14 +74,14 @@ function app_settings_ready(): bool {
 /** per stall and category switches (stall_categories.cash_on / serving_on, upgrade.sql section 59) */
 function scs_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = catdyn_ready() && (bool)db()->query("SHOW COLUMNS FROM stall_categories LIKE 'serving_on'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = catdyn_ready() && schema_has("SHOW COLUMNS FROM stall_categories LIKE 'serving_on'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 /** stall_categories.off_pending (upgrade.sql section 61): the super admin switched the category OFF, but the cash of it (and of its Scan & Delivery group) is not collected and tallied yet.
  *  While it is pending the category is still ON for the cash side (group, entries, reports) but nobody can order it any more. */
 function scs_pending_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = scs_ready() && (bool)db()->query("SHOW COLUMNS FROM stall_categories LIKE 'off_pending'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = scs_ready() && schema_has("SHOW COLUMNS FROM stall_categories LIKE 'off_pending'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 function stall_cat_pending(int $sid, string $c): bool { return scs_pending_ready() && !empty(scs_flags()[$sid][$c]['pending']); }
@@ -140,6 +140,15 @@ function serving_clearly_off(PDO $pdo, int $sid, string $cat): bool {
         return !((int)$r['cash_on'] === 1 && (int)$r['serving_on'] === 1);
     } catch (Throwable $e) { error_log('[OMS serving_clearly_off] ' . $e->getMessage()); return false; }
 }
+/** A working serving counter can open the coupon of this item today: an active seller who can log in (Serving is ON for his own stall + category) is chosen for it.
+ *  With Order interference ON that can be a counter of ANOTHER stall. Such an item is given at the counter, so it must never be closed as delivered when the coupon is made. */
+function serving_counter_has(PDO $pdo, int $sid, int $itemId): bool {
+    $q = $pdo->prepare("SELECT u.id, u.stall_id FROM users u JOIN stalls s ON s.id = u.stall_id AND s.is_active = 1 WHERE s.event_id = ? AND u.role = 'seller' AND u.is_active = 1"
+        . (order_cross_on() ? '' : ' AND u.stall_id = ' . $sid) . ' AND ' . eff_seller_sql((string)$itemId, $pdo->quote(business_date()), 'u.id'));
+    $q->execute([ev()]);
+    foreach ($q->fetchAll() as $u) if (seller_role_on((int)$u['stall_id'], user_category((int)$u['id']))) return true;
+    return false;
+}
 /** Serving switched OFF for one stall + category ($sid 0 = every stall of the event; $cat '' = every category): every line still waiting for a seller is closed as delivered on the day of its order (stock of the stall goes down). Returns the number of lines closed. */
 function seller_off_finalize(PDO $pdo, int $sid = 0, string $cat = ''): int {
     $sql = 'SELECT oi.id, oi.item_id, oi.qty - oi.delivered_qty AS rest, o.stall_id, o.user_id, o.created_at FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN stalls s ON s.id = o.stall_id WHERE s.event_id = ? AND oi.delivered_qty < oi.qty' . suspect_not_sql('o');
@@ -178,7 +187,7 @@ function cat_groups(int $stallId): array { return array_values(array_filter(arra
  * appears on the Stalls page; ON = his direct collection and the cash person's Cash Collection use ONE mixed field for them (a group, like Scan & Delivery categories). */
 function dmix_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = scs_ready() && (bool)db()->query("SHOW COLUMNS FROM users LIKE 'direct_mix'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = scs_ready() && schema_has("SHOW COLUMNS FROM users LIKE 'direct_mix'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 /** [adminId => ['name' =>, 'on' => bool, 'cats' => [...]]] of one stall: every active stall admin who is the only admin of 2 or more OFF categories (the switch is offered for him) */
@@ -328,7 +337,7 @@ function cash_day_row(PDO $pdo, int $stallId, string $date) {
 
 function cash_rounds_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW TABLES LIKE 'event_rounds'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW TABLES LIKE 'event_rounds'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 
@@ -341,7 +350,7 @@ function cash_rounds_ready(): bool {
 const CAT_DEFAULTS = ['nasta' => '🔥', 'namkeen' => '🥨', 'ice' => '🍦'];   // built-in keys and their icons
 function catdyn_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW TABLES LIKE 'categories'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'stall_categories'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW TABLES LIKE 'categories'") && schema_has("SHOW TABLES LIKE 'stall_categories'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 /** the event's categories in display order: key => ['key','name' (null = built-in),'icon' (null = default)] */
@@ -360,7 +369,7 @@ function cat_rows(): array {
 /** upgrade.sql section 26: categories.order_mode */
 function catmode_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM categories LIKE 'order_mode'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM categories LIKE 'order_mode'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** order system of a category: 'scan' = Scan & Delivery (user adds items, a seller scans the order and delivers), 'barcode' = Barcode (user scans the item barcodes, takes the money and hands the items over; no seller) */
@@ -381,7 +390,7 @@ function cat_icon(string $c): string {
 }
 function admincats_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW COLUMNS FROM users LIKE 'admin_cats'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW COLUMNS FROM users LIKE 'admin_cats'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 /** The categories a stall admin is limited to (set on the Users page). null = no limit: every other role, and a stall admin with all categories. */
@@ -458,14 +467,14 @@ function cat_chips(array $cats, string $sel, bool $withAll = true, string $extra
 }
 function cats_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW COLUMNS FROM items LIKE 'category'")->fetchColumn() && (bool)db()->query("SHOW COLUMNS FROM orders LIKE 'category'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW COLUMNS FROM items LIKE 'category'") && schema_has("SHOW COLUMNS FROM orders LIKE 'category'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 
 /** has online_collections the category column (upgrade.sql section 23)? */
 function online_cat_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM online_collections LIKE 'category'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM online_collections LIKE 'category'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 
@@ -483,7 +492,7 @@ function online_cat_stats(array $by, array $lab = [], int $sid = 0): string {   
 // ---- carry forward of stall stock + first assign (upgrade.sql section 24) ----
 function carry_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM items LIKE 'carry_forward'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'stock_first_assign'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM items LIKE 'carry_forward'") && schema_has("SHOW TABLES LIKE 'stock_first_assign'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /**
@@ -509,25 +518,25 @@ function stock_rollover(): void {
 /** upgrade.sql section 56: a stock-only item is the parent of items (stock_item_links), a stock order keeps the quantity per item (stock_order_for) */
 function sil_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'stock_item_links'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'stock_order_for'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'stock_item_links'") && schema_has("SHOW TABLES LIKE 'stock_order_for'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** upgrade.sql section 57: the per-item split of a First assign */
 function saf_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = sil_ready() && (bool)db()->query("SHOW TABLES LIKE 'stock_assign_for'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = sil_ready() && schema_has("SHOW TABLES LIKE 'stock_assign_for'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** upgrade.sql section 58: stock per item inside the stall + the log of what a sale took */
 function spf_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = sil_ready() && (bool)db()->query("SHOW TABLES LIKE 'stall_stock_for'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'stock_item_use'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = sil_ready() && schema_has("SHOW TABLES LIKE 'stall_stock_for'") && schema_has("SHOW TABLES LIKE 'stock_item_use'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** upgrade.sql section 63: what a Coupon Cashier gave with an order (Book stall) */
 function og_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'order_gives'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'order_gives'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** Book stall: the stock-only items the Coupon Cashier may give with an order: the ones NOT linked to any item (a linked one goes down by itself when its item is sold),
@@ -634,18 +643,18 @@ function so_reject_ready(): bool {
 }
 function so_req_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM stock_order_items LIKE 'req_qty'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM stock_order_items LIKE 'req_qty'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function sr_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'stock_return_items'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'stock_returns'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'stock_return_items'") && schema_has("SHOW TABLES LIKE 'stock_returns'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** Damage return needs upgrade.sql section 38 (two tables + items.damage_stock) */
 function dmg_price_col(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM damage_return_items LIKE 'price'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM damage_return_items LIKE 'price'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** the lines of damage requests with the unit price (the price kept with the line, else the current price of the item) and the line total: [return_id => [line rows with 'unit', 'total']] */
@@ -658,7 +667,7 @@ function dmg_lines(PDO $pdo, array $ids): array {
 }
 function dmg_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'damage_returns'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'damage_return_items'")->fetchColumn() && (bool)db()->query("SHOW COLUMNS FROM items LIKE 'damage_stock'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'damage_returns'") && schema_has("SHOW TABLES LIKE 'damage_return_items'") && schema_has("SHOW COLUMNS FROM items LIKE 'damage_stock'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** Number of damage requests waiting for the super admin of this event */
@@ -669,23 +678,23 @@ function dmg_pending_count(): int {
 /** Book combos (upgrade.sql section 47) */
 function combo_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'menu_combos'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'menu_combo_items'")->fetchColumn() && (bool)db()->query("SHOW COLUMNS FROM menu_combos LIKE 'pick_count'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'menu_combos'") && schema_has("SHOW TABLES LIKE 'menu_combo_items'") && schema_has("SHOW COLUMNS FROM menu_combos LIKE 'pick_count'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** Book free coupons + discount columns on orders (upgrade.sql section 48) */
 function fcoupon_price_col(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM free_coupons LIKE 'price'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM free_coupons LIKE 'price'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function fcoupon_links_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'free_coupon_items'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'free_coupon_items'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function fcoupon_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'free_coupons'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'order_coupons'")->fetchColumn() && (bool)db()->query("SHOW COLUMNS FROM order_items LIKE 'combo_name'")->fetchColumn() && (bool)db()->query("SHOW COLUMNS FROM order_items LIKE 'discount_pct'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'free_coupons'") && schema_has("SHOW TABLES LIKE 'order_coupons'") && schema_has("SHOW COLUMNS FROM order_items LIKE 'combo_name'") && schema_has("SHOW COLUMNS FROM order_items LIKE 'discount_pct'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** Book section with everything installed: the Coupon Cashier sells with discounts, combos and free coupons */
@@ -737,13 +746,13 @@ function combo_cap(array $x, int $q): int { return isset($x['left']) ? min($q, (
  *  menu_id => [ ['id','name','disc','pick','items'=>[[item_id,name,price]]], ... ] */
 function combo_limit_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = combo_ready() && (bool)db()->query("SHOW COLUMNS FROM menu_combo_items LIKE 'qty_limit'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = combo_ready() && schema_has("SHOW COLUMNS FROM menu_combo_items LIKE 'qty_limit'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** compulsory items of a combo (upgrade.sql section 79) */
 function combo_req_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = combo_ready() && (bool)db()->query("SHOW COLUMNS FROM menu_combos LIKE 'all_required'")->fetchColumn() && (bool)db()->query("SHOW COLUMNS FROM menu_combo_items LIKE 'required'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = combo_ready() && schema_has("SHOW COLUMNS FROM menu_combos LIKE 'all_required'") && schema_has("SHOW COLUMNS FROM menu_combo_items LIKE 'required'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function combos_of(array $menuIds): array {
@@ -804,13 +813,13 @@ function combo_left_mode(): string { $v = setting_get('combo_left', 'low'); retu
 /** items.discount_pct (Book stall items, upgrade.sql section 46) */
 function disc_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM items LIKE 'discount_pct'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM items LIKE 'discount_pct'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** Direct collection edit requests need upgrade.sql section 43 */
 function dcr_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'direct_edit_requests'")->fetchColumn() && (bool)db()->query("SHOW COLUMNS FROM direct_edit_requests LIKE 'kind'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'direct_edit_requests'") && schema_has("SHOW COLUMNS FROM direct_edit_requests LIKE 'kind'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function dcr_pending_count(): int {
@@ -820,13 +829,13 @@ function dcr_pending_count(): int {
 /** Bhet needs upgrade.sql section 39 (two tables) */
 function bhet_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'bhet_records'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'bhet_items'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'bhet_records'") && schema_has("SHOW TABLES LIKE 'bhet_items'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** Godown Bhet (upgrade.sql section 62): the same as the stall Bhet but given from the godown stock */
 function gbhet_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'godown_bhet_records'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'godown_bhet_items'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'godown_bhet_records'") && schema_has("SHOW TABLES LIKE 'godown_bhet_items'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function gbhet_send_photo(int $id): void {
@@ -870,13 +879,13 @@ function bhet_send_photo(int $id, ?int $stallId): void {
 /** items.stock_prediction (upgrade.sql section 40): the super admin's own prediction of the stock needed; shown only on the Items page, used by nothing else */
 function pred_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM items LIKE 'stock_prediction'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM items LIKE 'stock_prediction'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** menus.range_id (upgrade.sql section 42): the days made together with a date range share one id and show as one card */
 function menu_range_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM menus LIKE 'range_id'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM menus LIKE 'range_id'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** ids of the menu $mid and (when it belongs to a date range) of every day of that range that is still $today or later */
@@ -903,11 +912,11 @@ function menu_removal_block(array $menuIds, array $keep): ?array {
 }
 function isbn_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM items LIKE 'isbn'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM items LIKE 'isbn'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function barcode_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM items LIKE 'barcode'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM items LIKE 'barcode'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }

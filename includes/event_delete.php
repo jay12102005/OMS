@@ -4,7 +4,7 @@ require_once __DIR__ . '/event_backup.php';
 const MAIN_DEFAULT_EMAIL = 'bhaktigu@in.smvs.org';
 function main_email_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM main_admins LIKE 'email'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM main_admins LIKE 'email'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function main_email(int $mainId): string {

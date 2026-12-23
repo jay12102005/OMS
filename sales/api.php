@@ -38,8 +38,10 @@ try {
         // exactly as scanned / typed first (so a scanned old code with small letters never opens another order); then the capital version; only orders of THIS event are looked at
         $cg = fn(string $c): array => ogrp_ready() ? [$c, $c, $me['id']] : [$c, $me['id']];   // the order of this code, or the part of its group that holds this seller's items
         $cw = ogrp_ready() ? order_code_group_sql() : 'o.order_code = ?';
-        $o = fetch_orders($pdo, $cw . ' AND ' . seller_scope_sql(), $cg($code), 'o.id', 1, (int)$me['id']);
-        if (!$o && $code !== strtoupper($code)) $o = fetch_orders($pdo, $cw . ' AND ' . seller_scope_sql(), $cg(strtoupper($code)), 'o.id', 1, (int)$me['id']);
+        // a cart split by category has several parts under one code: the part that still has something to give comes first, a finished part only when nothing is left
+        $find = fn(string $c): array => fetch_orders($pdo, $cw . ' AND ' . seller_scope_sql(true), $cg($c), 'o.id', 1, (int)$me['id']) ?: fetch_orders($pdo, $cw . ' AND ' . seller_scope_sql(), $cg($c), 'o.id', 1, (int)$me['id']);
+        $o = $find($code);
+        if (!$o && $code !== strtoupper($code)) $o = $find(strtoupper($code));
         if (!$o) {   // old order typed in capitals: a single case-insensitive match
             $all = fetch_orders($pdo, 'LOWER(CONVERT(o.order_code USING utf8mb4)) = LOWER(?) AND ' . seller_scope_sql(), [$code, $me['id']], 'o.id', 2, (int)$me['id']);
             if (count($all) === 1) $o = $all;
@@ -63,32 +65,40 @@ try {
         $itemId = (int)($in['item_id'] ?? 0); $qty = (int)($in['qty'] ?? 0);
         if ($itemId < 1 || $qty < 1) throw new RuntimeException(t('api.bad_qty'));
 
-        if (deliver_wait_sec() > 0) {   // the coupon must be a few seconds old before it is given
-            $wq = $pdo->prepare('SELECT o.created_at FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.id = ?'); $wq->execute([$itemId]); $wc = $wq->fetchColumn();
-            if ($wc && ($wl = deliver_wait_left((string)$wc)) > 0) throw new RuntimeException(t('sales.wait_err', ['n' => $wl]));
-        }
-        $pdo->beginTransaction();
-        if (suspect_on()) { $sq = $pdo->prepare('SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.id = ? AND ' . suspect_is_sql('o')); $sq->execute([$itemId]); if ($sq->fetchColumn()) throw new RuntimeException(t('susp.seller_blocked', ['t' => suspect_limit_label()])); }
-        // the item must be assigned to this seller (the order may come from any stall while Order interference is ON; from his own stall only when it is OFF)
-        $st = $pdo->prepare('SELECT oi.id, oi.order_id, oi.item_id, oi.qty, oi.delivered_qty FROM (SELECT ? AS sid) p JOIN order_items oi ON oi.id = ? JOIN orders oo ON oo.id = oi.order_id
-                             WHERE ' . eff_seller_sql('oi.item_id', biz_day_sql('oo.created_at'), 'p.sid') . seller_stall_sql('oo.stall_id', 'p.sid') . ' FOR UPDATE');
-        $st->execute([$me['id'], $itemId]);
-        $row = $st->fetch();
-        if (!$row) throw new RuntimeException(t('api.item_nf'));
-        $pending = (int)$row['qty'] - (int)$row['delivered_qty'];
-        if ($pending < 1) throw new RuntimeException(t('api.already'));
-        if ($qty > $pending) throw new RuntimeException(t('api.only_pending', ['n' => $pending]));
+        $rid = rid_clean($in['rid'] ?? ''); $done = rid_done('deliver', $rid, $itemId . '|' . $qty);
+        if ($done) json_out(['ok' => true, 'order' => fetch_orders($pdo, 'o.id = ?', [$done], 'o.id', 1, (int)$me['id'])[0]]);   // the answer of this same delivery was lost: it is not counted twice
+        for ($try = 0; ; $try++) {
+            try {
+                $pdo->beginTransaction();
+                if (suspect_on()) { $sq = $pdo->prepare('SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.id = ? AND ' . suspect_is_sql('o')); $sq->execute([$itemId]); if ($sq->fetchColumn()) throw new RuntimeException(t('susp.seller_blocked', ['t' => suspect_limit_label()])); }
+                // the item must be assigned to this seller (the order may come from any stall while Order interference is ON; from his own stall only when it is OFF)
+                $st = $pdo->prepare('SELECT oi.id, oi.order_id, oi.item_id, oi.qty, oi.delivered_qty FROM (SELECT ? AS sid) p JOIN order_items oi ON oi.id = ? JOIN orders oo ON oo.id = oi.order_id
+                                     WHERE ' . eff_seller_sql('oi.item_id', biz_day_sql('oo.created_at'), 'p.sid') . seller_stall_sql('oo.stall_id', 'p.sid') . ' FOR UPDATE');
+                $st->execute([$me['id'], $itemId]);
+                $row = $st->fetch();
+                if (!$row) throw new RuntimeException(t('api.item_nf'));
+                $pending = (int)$row['qty'] - (int)$row['delivered_qty'];
+                if ($pending < 1) throw new RuntimeException(t('api.already'));
+                if ($qty > $pending) throw new RuntimeException(t('api.only_pending', ['n' => $pending]));
 
-        // the sale reduces the stock of the SELLER'S stall
-        $dec = $pdo->prepare('UPDATE stall_items SET stock = stock - ? WHERE item_id = ? AND stall_id = ? AND stock >= ?');
-        $dec->execute([$qty, (int)$row['item_id'], (int)$me['stall_id'], $qty]);
-        if ($dec->rowCount() !== 1) {
-            $l = $pdo->prepare('SELECT stock FROM stall_items WHERE item_id = ? AND stall_id = ?'); $l->execute([(int)$row['item_id'], (int)$me['stall_id']]);
-            throw new RuntimeException(t('api.seller_stock_low', ['n' => (int)$l->fetchColumn()]));
+                // the sale reduces the stock of the SELLER'S stall
+                $dec = $pdo->prepare('UPDATE stall_items SET stock = stock - ? WHERE item_id = ? AND stall_id = ? AND stock >= ?');
+                $dec->execute([$qty, (int)$row['item_id'], (int)$me['stall_id'], $qty]);
+                if ($dec->rowCount() !== 1) {
+                    $l = $pdo->prepare('SELECT stock FROM stall_items WHERE item_id = ? AND stall_id = ?'); $l->execute([(int)$row['item_id'], (int)$me['stall_id']]);
+                    throw new RuntimeException(t('api.seller_stock_low', ['n' => (int)$l->fetchColumn()]));
+                }
+                $pdo->prepare('UPDATE order_items SET delivered_qty = delivered_qty + ? WHERE id = ?')->execute([$qty, $itemId]);
+                $pdo->prepare('INSERT INTO deliveries (order_item_id, qty, delivered_by) VALUES (?,?,?)')->execute([$itemId, $qty, $me['id']]);
+                $pdo->commit();
+                break;
+            } catch (PDOException $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                if (in_array(($e->errorInfo[1] ?? 0), [1213, 1205], true) && $try < 2) { usleep(random_int(30000, 120000)); continue; }   // deadlock / lock wait: just retry
+                throw $e;
+            }
         }
-        $pdo->prepare('UPDATE order_items SET delivered_qty = delivered_qty + ? WHERE id = ?')->execute([$qty, $itemId]);
-        $pdo->prepare('INSERT INTO deliveries (order_item_id, qty, delivered_by) VALUES (?,?,?)')->execute([$itemId, $qty, $me['id']]);
-        $pdo->commit();
+        rid_save('deliver', $rid, $itemId . '|' . $qty, (int)$row['order_id']);
 
         json_out(['ok' => true, 'order' => fetch_orders($pdo, 'o.id = ?', [$row['order_id']], 'o.id', 1, (int)$me['id'])[0]]);
     }

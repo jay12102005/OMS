@@ -20,9 +20,9 @@ function fund_notes_ready(): bool {
     static $r = null;
     if ($r === null) {
         try {
-            $r = (bool)db()->query("SHOW TABLES LIKE 'fund_claims'")->fetchColumn()
-              && (bool)db()->query("SHOW COLUMNS FROM fund_gives LIKE 'n500'")->fetchColumn()
-              && (bool)db()->query("SHOW COLUMNS FROM fund_returns LIKE 'n500'")->fetchColumn();
+            $r = schema_has("SHOW TABLES LIKE 'fund_claims'")
+              && schema_has("SHOW COLUMNS FROM fund_gives LIKE 'n500'")
+              && schema_has("SHOW COLUMNS FROM fund_returns LIKE 'n500'");
         } catch (Throwable $e) { $r = false; }
     }
     return $r;

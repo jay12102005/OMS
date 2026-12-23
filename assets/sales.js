@@ -1,14 +1,16 @@
 /* Sales panel: orders, per-item delivery, QR scanner, 5s auto refresh (no page reload) */
 (() => {
-  const {t, esc, money, weight, wtSep, toast, get, post} = OMS;
+  const {t, esc, money, weight, wtSep, toast, get, postSafe, newRid} = OMS;
   const API = PAGE.api;
   const $ = id => document.getElementById(id);
   const listEl = $('orders'), updated = $('updated');
   const scanRes = $('scanRes'), scanModal = $('scanModal'), scanPane = $('scanPane'), listPane = $('listPane');
 
   const dayIn = $('dayIn'), dayBar = $('dayBar'), todayStr = dayIn.value;
-  let filter = 'scan', q = '', limit = 100, lastTotal = null, lastJson = null, openCode = null, scanner = null, busy = false;
-  let waitTimer = null;
+  let filter = 'scan', q = '', limit = 100, lastTotal = null, lastJson = null, openCode = null, scanner = null;
+  let reqNo = 0, applied = 0, openNo = 0;  // answers can come back in another order than asked (slow network): an older answer never replaces a newer one
+  let delivering = 0, settleUntil = 0, lastTouch = 0, shown = '';
+  const rids = {};                         // delivery whose answer was lost: the next press is the SAME delivery
   const draft = {};                       // item_id -> quantity typed by the sales person
 
   const badge = {pending: 'b-amber', partial: 'b-blue', delivered: 'b-green'};
@@ -18,9 +20,7 @@
     const rows = o.items.map(it => {
       const dl = it.deliveries.map(d => `<div class="dlog">✔ ${d.qty} × <b>${esc(d.by)}</b><span class="dt"> · ${esc(d.at)}</span></div>`).join('');
       const val = Math.min(draft[it.id] ?? it.pending, it.pending);
-      const act = it.pending > 0 && o.wait > 0
-        ? `<span class="badge b-amber" data-wait="${o.wait}">⏳ ${esc(t('sales.wait', {n: o.wait}))}</span>`
-        : it.pending > 0
+      const act = it.pending > 0
         ? `<div class="deliver">
              <div class="qty-step">
                <button type="button" data-step="-1" aria-label="${esc(t('sum.dec'))}" ${val <= 1 ? 'disabled' : ''}>−</button>
@@ -52,28 +52,41 @@
 
   const typing = () => { const a = document.activeElement; return a && a.matches && a.matches('input[data-qty]'); };
 
+  // The list moves when orders come or go. A tap that was meant for one coupon must never land on the coupon that slid under the finger:
+  // the card being used stays where it is on the screen, and the Delivery buttons rest for a moment after the cards moved.
+  document.addEventListener('pointerdown', () => { lastTouch = Date.now(); }, true);
+  addEventListener('scroll', () => { lastTouch = Date.now(); }, {passive: true});
+  function settle() {
+    settleUntil = Date.now() + 700; listEl.classList.add('settling');
+    setTimeout(() => { if (Date.now() >= settleUntil - 5) listEl.classList.remove('settling'); }, 700);
+  }
   function renderList(orders, total) {
+    const codes = orders.map(o => o.code).join(), moved = shown !== '' && codes !== shown; shown = codes;
+    const keep = moved && (scrollY > 0 || Date.now() - lastTouch < 10000)
+      ? [...listEl.querySelectorAll('.order-card')].map(c => [c.dataset.code, c.getBoundingClientRect()]).filter(x => x[1].bottom > 0 && x[1].top < innerHeight) : [];
     const more = total > orders.length
       ? `<button class="btn btn-outline btn-block" data-more>${esc(t('sales.more', {n: orders.length, total}))}</button>` : '';
     listEl.innerHTML = orders.length ? orders.map(o => card(o)).join('') + more
       : `<p class="empty card">${esc(filter === 'open' ? t('sales.none_pending') : t('sales.none_found'))}</p>`;
-    clearTimeout(waitTimer); const mw = Math.min(...orders.map(o => o.wait || 0).filter(w => w > 0), Infinity); if (mw < Infinity) waitTimer = setTimeout(() => { lastJson = null; refresh(); }, mw * 1000 + 300);   // a coupon that is too new: the Delivery button comes by itself
+    for (const [code, box] of keep) { const c = [...listEl.querySelectorAll('.order-card')].find(x => x.dataset.code === code); if (c) { scrollBy({top: c.getBoundingClientRect().top - box.top, behavior: 'instant'}); break; } }
+    if (moved) settle();
     $('countInfo').textContent = total ? t(filter === 'open' ? 'sales.count_pending' : 'sales.count_total', {total}) + (total > orders.length ? t('sales.count_latest', {n: orders.length}) : '') : '';
   }
 
   async function refresh() {
-    if (busy || filter === 'scan') return;
-    busy = true;
+    if (filter === 'scan') return;
+    const no = ++reqNo, view = () => [filter, q, limit, dayIn.value].join('|'), asked = view();
     try {
       const r = await get(`${API}?action=list&status=${filter}&q=${encodeURIComponent(q)}&limit=${limit}&day=${encodeURIComponent(dayIn.value || '')}`);
+      if (no < applied || asked !== view()) return;
+      applied = no;
       const json = JSON.stringify([r.orders, r.total]);
       if (filter === 'open' && !q && lastTotal !== null && r.total > lastTotal) toast(t('sales.new_orders', {n: r.total - lastTotal}), 'success');
       lastTotal = (filter === 'open' && !q) ? r.total : null;
-      if (json !== lastJson && !typing()) { lastJson = json; renderList(r.orders, r.total); }   // only when changed, and not while typing
+      if (json !== lastJson && !typing() && !delivering) { lastJson = json; renderList(r.orders, r.total); }   // only when changed, and not while typing
       updated.textContent = new Date().toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
       document.body.classList.remove('offline');
     } catch (e) { document.body.classList.add('offline'); updated.textContent = t('sales.offline'); }
-    busy = false;
   }
 
   // ---- Delivery buttons (in both the list and the modal) ----
@@ -112,21 +125,45 @@
   });
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-deliver]');
-    if (!b) return;
+    if (!b || b.disabled) return;
+    const inList = listEl.contains(b), cardEl = b.closest('.order-card');
+    if (inList && Date.now() < settleUntil) return;   // the cards just moved: this tap was meant for another coupon
     const id = b.dataset.deliver;
     const inp = b.closest('.deliver').querySelector('input[data-qty]');
     const qty = parseInt(inp.value, 10), max = parseInt(inp.max, 10);
     if (!qty || qty < 1) return toast(t('sales.bad_qty'), 'error');
     if (qty > max) return toast(t('sales.only_pending', {n: max}), 'error');
-    b.disabled = true;
+    b.disabled = true; delivering++;                 // (the list also stands still while the question is open)
+    if (!await askDeliver(cardEl.dataset.code, b.closest('tr').querySelector('.c-item b').textContent, qty)) { delivering--; b.disabled = false; return; }
+    const key = id + '|' + qty + '|' + max, rid = rids[key] = rids[key] || newRid();
     try {
-      const r = await post(`${API}?action=deliver`, {item_id: +id, qty});
+      const r = await postSafe(`${API}?action=deliver`, {item_id: +id, qty, rid});
+      delete rids[key];
       delete draft[id];
       toast(t('sales.delivered_toast', {n: qty}), 'success');
       if (openCode === r.order.code && scanRes.firstChild) showOrder(r.order);
-      lastJson = null; document.activeElement.blur(); await refresh();
-    } catch (err) { toast(err.message, 'error'); b.disabled = false; }
+      applied = ++reqNo; lastJson = null;   // a list asked before this delivery is old now
+      if (document.activeElement) document.activeElement.blur();
+      if (inList && cardEl.isConnected) cardEl.outerHTML = card(r.order);   // the card stays in its place as Delivered (the next coupon does not jump under the finger); the next refresh takes it away
+    } catch (err) {
+      toast(err.message, 'error'); b.disabled = false;
+      if (!err.net) { delete rids[key]; lastJson = null; setTimeout(refresh, 0); }
+    } finally { delivering--; }
   });
+
+  // "Give this coupon?" - the code, item and quantity are shown once more, so a wrong tap never delivers another customer's coupon
+  const cfm = $('dlvModal'), cfmOk = $('dlvOk');
+  let cfmDone = null;
+  function askDeliver(code, item, qty) {
+    if (cfmDone) return Promise.resolve(false);
+    $('dlvCode').textContent = code; $('dlvItem').textContent = item + ' × ' + qty;
+    cfmOk.disabled = true; cfm.hidden = false;
+    setTimeout(() => { cfmOk.disabled = false; }, 350);   // a double tap on Delivery must not press Yes too
+    return new Promise(res => { cfmDone = v => { cfmDone = null; cfm.hidden = true; res(v); }; });
+  }
+  cfmOk.addEventListener('click', () => { if (cfmDone) cfmDone(true); });
+  $('dlvNo').addEventListener('click', () => { if (cfmDone) cfmDone(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && cfmDone) cfmDone(false); });
 
   // ---- Show more ----
   document.addEventListener('click', e => { if (e.target.closest('[data-more]')) { limit += 100; lastJson = null; refresh(); } });
@@ -143,12 +180,16 @@
   // The order is shown as a card on the Scan page; a problem (refunded / not found / already delivered) is a red bar on top of the card, never a popup
   function showOrder(o, bar) { scanRes.innerHTML = card(o, bar && o.status === 'delivered' ? t('sales.bar_delivered') : ''); }
   async function openOrder(code) {
+    const no = ++openNo; openCode = null;
+    scanRes.innerHTML = `<section class="card order-card"><p class="empty">${esc(code)} · ${esc(t('js.loading'))}</p></section>`;   // the previous customer's card goes away at once
     try {
       const r = await get(`${API}?action=get&code=${encodeURIComponent(code)}`);
+      if (no !== openNo) return false;   // another coupon was scanned meanwhile
       openCode = r.order.code;
       showOrder(r.order, true);
       return true;
     } catch (e) {
+      if (no !== openNo) return false;
       openCode = null;
       scanRes.innerHTML = `<section class="card order-card"><div class="alert alert-error card-bar">${esc(e.message)}</div></section>`;
       return false;

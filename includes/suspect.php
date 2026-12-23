@@ -10,7 +10,7 @@
 function suspect_ready(): bool {
     static $r = null;
     if ($r === null) {
-        try { $r = app_settings_ready() && (bool)db()->query("SHOW COLUMNS FROM orders LIKE 'suspect_off'")->fetchColumn(); } catch (Throwable $e) { $r = false; }
+        try { $r = app_settings_ready() && schema_has("SHOW COLUMNS FROM orders LIKE 'suspect_off'"); } catch (Throwable $e) { $r = false; }
     }
     return $r;
 }
@@ -66,10 +66,6 @@ function suspect_open_sql(string $a = 'o'): string {
 function suspect_is_sql(string $a = 'o'): string {
     return suspect_on() ? "($a.suspect_off = 0 AND $a.created_at <= '" . suspect_cutoff() . "' AND " . suspect_open_sql($a) . ')' : '0';
 }
-/** Delivery WAIT: seconds a coupon must be old before a Seller can deliver it (Settings > Menu time). 0 = no wait. Stops a coupon being delivered at the very moment it is issued. */
-function deliver_wait_sec(): int { return max(0, min(3600, (int)setting_get('deliver_wait', '0'))); }
-/** seconds still to wait for an order created at $createdAt (Y-m-d H:i:s) */
-function deliver_wait_left(string $createdAt): int { $w = deliver_wait_sec(); return $w > 0 ? max(0, $w - (now_ts() - strtotime($createdAt))) : 0; }
 /** WHERE part (+ params, appended to $par) for the orders a Coupon Cashier may see: ON = every stall's orders of the event (all Coupon Cashiers of all stalls), OFF = only his own orders */
 function suspect_scope_sql(array $me, ?array &$par): string {
     $par = [];
@@ -135,10 +131,11 @@ function suspect_revert(PDO $pdo, array $me, int $orderId): void {
     } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
 }
 /** Stall report: number + amount of the suspected orders of the stalls in the period (business dates). $oCat = cat_pick_sql('o.category', ...) */
+/** count of suspected coupons + the amount of their packets that are still NOT given (the delivered part of a coupon is not counted) */
 function suspect_summary(PDO $pdo, array $stallIds, string $from, string $to, string $oCat = ''): array {
     if (!suspect_on() || !$stallIds) return ['n' => 0, 'amt' => 0.0];
     $in = implode(',', array_map('intval', $stallIds)); $H = (int)DAY_ROLLOVER_HOUR;
-    $q = $pdo->prepare("SELECT COUNT(*) n, COALESCE(SUM(o.total_amount), 0) amt FROM orders o WHERE o.stall_id IN ($in) AND o.created_at >= DATE_ADD(?, INTERVAL $H HOUR) AND o.created_at < DATE_ADD(?, INTERVAL " . (24 + $H) . " HOUR) AND " . suspect_is_sql('o') . $oCat);
+    $q = $pdo->prepare("SELECT COUNT(*) n, COALESCE(SUM((SELECT SUM((oi.qty - oi.delivered_qty) * oi.price) FROM order_items oi WHERE oi.order_id = o.id)), 0) amt FROM orders o WHERE o.stall_id IN ($in) AND o.created_at >= DATE_ADD(?, INTERVAL $H HOUR) AND o.created_at < DATE_ADD(?, INTERVAL " . (24 + $H) . " HOUR) AND " . suspect_is_sql('o') . $oCat);
     $q->execute([$from, $to]); $r = $q->fetch();
     return ['n' => (int)$r['n'], 'amt' => round((float)$r['amt'], 2)];
 }

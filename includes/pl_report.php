@@ -8,13 +8,13 @@
 function plk(string $k): string { return t((is_book() ? 'pl.' : 'plf.') . $k); }
 function pl_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM items LIKE 'pl_pred_show'")->fetchColumn() && (bool)db()->query("SHOW COLUMNS FROM items LIKE 'cost_price'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM items LIKE 'pl_pred_show'") && schema_has("SHOW COLUMNS FROM items LIKE 'cost_price'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** the optional "actual price" of an item (upgrade.sql section 81): the report can be seen on the cost price or on the actual price */
 function pl_actual_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM items LIKE 'actual_price'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM items LIKE 'actual_price'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** heading of the cost column: Cost Amount, or Actual Amount when the report is seen on the actual price */

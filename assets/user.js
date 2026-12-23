@@ -1,6 +1,6 @@
 /* User panel: items (live stock), cart, summary, order ID + QR, place order, print receipt */
 (() => {
-  const {t, esc, money, weight, wtSep, toast, get, post, qr, printReceipt} = OMS;
+  const {t, esc, money, weight, wtSep, toast, get, postSafe, newRid, qr, printReceipt} = OMS;
   const API = PAGE.api, LOW = PAGE.low || 5;
   let ITEMS = PAGE.items, byId = {};
   const gv = OMS.giveInit('giveBox'); gv.set(PAGE.gives);   // Book: stock-only items the cashier may give with the order
@@ -243,15 +243,21 @@
   });
   el.search.addEventListener('input', renderItems);
 
+  let lastTry = null;   // an order whose answer was lost: pressing the button again with the same cart is the SAME order, not a second one
   el.place.addEventListener('click', async () => {
+    if (placing) return;
     const lines = Object.keys(cart).map(id => ({id: +id, qty: cart[id]}));
     const combos = BOOK ? ccBuild() : [];
     if (!lines.length) return toast(t('js.cart_empty'), 'error');
     const payment = document.querySelector('input[name="payment"]:checked')?.value;
     if (!payment) return toast(t('js.pick_payment'), 'error');
     placing = true; el.place.disabled = true; el.place.textContent = t('js.placing');
+    lastOrder = null; el.print.disabled = true; el.placed.hidden = true;   // the coupon of the previous customer can not be printed for this one (My Orders prints it again)
     try {
-      const r = await post(API + '?action=place', {code, payment, items: lines, combos, give: gv.build(), pack: Object.keys(pack).filter(k => cart[k])});
+      const body = {payment, items: lines, combos, give: gv.build(), pack: Object.keys(pack).filter(k => cart[k])}, sig = JSON.stringify(body);
+      if (!lastTry || lastTry.sig !== sig) lastTry = {sig, rid: newRid()};
+      const r = await postSafe(API + '?action=place', {...body, code, rid: lastTry.rid});
+      lastTry = null; code = ''; el.code.textContent = '…'; el.qr.innerHTML = '';   // this code is used: never show it for the next customer
       lastOrder = r.order;
       cart = {}; pack = {}; cc = {}; gv.clear(); save();
       el.print.disabled = false;
@@ -264,7 +270,7 @@
     } catch (e) {
       toast(e.message, 'error');
       placing = false;
-      await refreshStock();                                   // the stock was wrong, so show the new one
+      if (!e.net) { lastTry = null; await refreshStock(); }   // the stock was wrong, so show the new one (answer lost: the cart stays exactly as it is, so the next press is the same order)
     } finally {
       placing = false;
       el.place.textContent = t('sum.place');
@@ -276,6 +282,6 @@
 
   render();
   newCode();
-  setTimeout(() => setInterval(() => { if (!placing && !document.hidden) refreshStock(); }, 8000), Math.random() * 8000);   // random start: all cashiers do not ask in the same second (the gap stays 8 s)
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStock(); });
+  setTimeout(() => setInterval(() => { if (!placing && !lastTry && !document.hidden) refreshStock(); }, 8000), Math.random() * 8000);   // random start: all cashiers do not ask in the same second (the gap stays 8 s)
+  document.addEventListener('visibilitychange', () => { if (!placing && !lastTry && !document.hidden) refreshStock(); });
 })();

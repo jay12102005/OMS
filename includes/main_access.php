@@ -22,12 +22,12 @@ const MAIN_LANDING = ['dash' => 'super/index.php', 'stalls' => 'super/stalls.php
 
 function main_staff_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM main_admins LIKE 'perms'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM main_admins LIKE 'perms'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function main_book_perms_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM main_admins LIKE 'perms_book'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM main_admins LIKE 'perms_book'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** Rights of the logged-in main login, read from the DB on every request (a change by the owner works at once).

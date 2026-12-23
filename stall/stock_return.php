@@ -32,6 +32,7 @@ if ($dready && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '')
             ksort($lines);
             $take = $pdo->prepare('UPDATE stall_items SET stock = stock - ? WHERE item_id = ? AND stall_id = ? AND stock >= ?');
             foreach ($lines as $id => $q) {
+                stall_free_guard($pdo, $sid, (int)$id, (int)$q, (string)$byId[$id]['name']);
                 $take->execute([$q, $id, $sid, $q]);
                 if ($take->rowCount() !== 1) {
                     $left = $pdo->prepare('SELECT stock FROM stall_items WHERE item_id = ? AND stall_id = ?'); $left->execute([$id, $sid]); $left = (int)$left->fetchColumn();
@@ -69,6 +70,7 @@ if ($ready && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ksort($lines);
             $take = $pdo->prepare('UPDATE stall_items SET stock = stock - ? WHERE item_id = ? AND stall_id = ? AND stock >= ?');
             foreach ($lines as $id => $q) {
+                stall_free_guard($pdo, $sid, (int)$id, (int)$q, (string)$byId[$id]['name']);
                 $take->execute([$q, $id, $sid, $q]);
                 if ($take->rowCount() !== 1) {
                     $left = $pdo->prepare('SELECT stock FROM stall_items WHERE item_id = ? AND stall_id = ?'); $left->execute([$id, $sid]); $left = (int)$left->fetchColumn();

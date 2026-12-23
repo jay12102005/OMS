@@ -143,6 +143,15 @@ try {
         csrf_verify();
         if ($catBlocked) throw new RuntimeException(t('cat.user_blocked'));
         $in  = json_input();
+        $rid = rid_clean($in['rid'] ?? ''); $ridWhat = json_encode([$in['payment'] ?? '', $in['items'] ?? [], $in['combos'] ?? [], $in['give'] ?? [], $in['pack'] ?? []]);
+        $reply = function (int $oid) use ($pdo): void {   // the order as the page prints it
+            $order = fetch_orders($pdo, 'o.id = ?', [$oid])[0];
+            if ((int)($order['group'] ?? 0) > 0) {   // one receipt for the customer: the items and the total of all the parts of the cart
+                foreach (fetch_orders($pdo, 'o.group_id = ? AND o.id <> ?', [$oid, $oid], 'o.id', 10) as $x) { $order['items'] = array_merge($order['items'], $x['items']); $order['coupons'] = array_merge($order['coupons'] ?? [], $x['coupons'] ?? []); foreach (['total_qty', 'total_amount', 'total_weight'] as $f) if (isset($order[$f])) $order[$f] += $x[$f] ?? 0; }
+            }
+            json_out(['ok' => true, 'order' => $order]);
+        };
+        if ($done = rid_done('place', $rid, $ridWhat)) $reply($done);   // the answer of this same order was lost: give the order that was made, never a second one
         $pay = $in['payment'] ?? '';
         if (!in_array($pay, $allowedPay, true)) throw new RuntimeException(t('api.pick_payment'));
         $book = book_sale_on();   // Book stall: item discount, combos and free coupons
@@ -232,7 +241,7 @@ try {
                 $parts = [];
                 foreach ($lines as $L) $parts[(string)$db[$L['id']]['category']][] = $L;
                 if (!ogrp_ready() || count($parts) < 2) $parts = ['' => $lines];
-                $offMemo = []; $offFor = function (int $x) use (&$offMemo, $pdo, $stallId, $db): bool { $c = (string)$db[$x]['category']; return $offMemo[$c] ??= serving_clearly_off($pdo, (int)$stallId, $c); };   // Serving OFF for the category of an item: no seller delivers it
+                $offMemo = []; $offFor = function (int $x) use (&$offMemo, $pdo, $stallId, $db): bool { return $offMemo[$x] ??= serving_clearly_off($pdo, (int)$stallId, (string)$db[$x]['category']) && !serving_counter_has($pdo, (int)$stallId, $x); };   // Serving OFF for the category of an item and no working counter holds it: no seller delivers it
                 $decOff = $pdo->prepare('UPDATE stall_items SET stock = stock - ? WHERE item_id = ? AND stall_id = ? AND stock >= ?');
                 $delOff = $pdo->prepare('INSERT INTO deliveries (order_item_id, qty, delivered_by) VALUES (?,?,?)');
                 $oid = 0; $partIds = []; $partOf = [];
@@ -273,11 +282,8 @@ try {
                 throw $e;
             }
         }
-        $order = fetch_orders($pdo, 'o.id = ?', [$oid])[0];
-        if (count($partIds ?? []) > 1) {   // one receipt for the customer: the items and the total of all the parts of the cart
-            foreach (fetch_orders($pdo, 'o.group_id = ? AND o.id <> ?', [$oid, $oid], 'o.id', 10) as $x) { $order['items'] = array_merge($order['items'], $x['items']); $order['coupons'] = array_merge($order['coupons'] ?? [], $x['coupons'] ?? []); foreach (['total_qty', 'total_amount', 'total_weight'] as $f) if (isset($order[$f])) $order[$f] += $x[$f] ?? 0; }
-        }
-        json_out(['ok' => true, 'order' => $order]);
+        rid_save('place', $rid, $ridWhat, $oid);
+        $reply($oid);
     }
 
     json_out(['ok' => false, 'error' => t('api.unknown')], 400);

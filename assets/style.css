@@ -237,7 +237,11 @@ td.act{text-align:right}
 .stock-ok{background:var(--green-l);color:var(--green)}
 .stock-low{background:var(--amber-l);color:var(--amber)}
 .stock-out{background:var(--red-l);color:var(--red)}
-.item-card.is-out{opacity:.7;background:#f6f8f9}
+.item-card.is-out{opacity:.38;background:#eef1f2;filter:grayscale(.7);box-shadow:none}
+.item-card:not(.is-out){background:#fff}
+.item-card:not(.is-out):not(.in-cart){border-color:#a9c4bd}
+.item-card:not(.is-out) .item-name{color:#0b1f1b}
+.item-card:not(.is-out) .item-price{color:#31504a}
 .qty button:disabled{background:#9db8b2;cursor:not-allowed}
 .restock{display:inline-flex;margin-right:.3rem}
 .restock input{width:84px}
@@ -1446,7 +1450,8 @@ html.tc-lock,html.tc-lock body{overflow:hidden;height:100%;overscroll-behavior:n
 /* Seller Scan page: field + camera button + the found order as a card - all as wide as the camera window */
 #scanPane{max-width:460px;margin:0 auto}
 #scanPane .manual{margin:0 0 .6rem}#scanPane .manual input{flex:1;min-width:0;font-size:1.05rem}
-.scan-res{margin-top:.8rem}.scan-res .order-card{margin-bottom:0}
+.dlv-box{text-align:center;max-width:380px}.dlv-box h2{margin:0 0 .5rem}.dlv-item{font-size:1.15rem;font-weight:700;margin:.5rem 0 1rem}.dlv-btns{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.order-list.settling .deliver{opacity:.45;pointer-events:none}.scan-res{margin-top:.8rem}.scan-res .order-card{margin-bottom:0}
 .card-bar{margin:0 0 .6rem;font-weight:700;text-align:center}
 
 .who-un{font-family:var(--mono);font-size:.75rem;background:rgba(255,255,255,.12);padding:.1rem .45rem;border-radius:6px;margin-left:.3rem;font-weight:600}

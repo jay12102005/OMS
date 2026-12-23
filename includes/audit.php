@@ -6,7 +6,7 @@ function audit_ready(): bool {
     static $r = null;
     if ($r === null) {
         try {
-            $r = (bool)db()->query("SHOW TABLES LIKE 'audits'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'audit_items'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'auditor_stalls'")->fetchColumn();
+            $r = schema_has("SHOW TABLES LIKE 'audits'") && schema_has("SHOW TABLES LIKE 'audit_items'") && schema_has("SHOW TABLES LIKE 'auditor_stalls'");
             if ($r) { $c = db()->query("SHOW COLUMNS FROM users LIKE 'role'")->fetch(); $r = $c && strpos((string)$c['Type'], "'auditor'") !== false; }
         } catch (Throwable $e) { $r = false; }
     }

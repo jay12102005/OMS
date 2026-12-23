@@ -13,7 +13,7 @@ function user_refund_ok(int $userId): bool {
 }
 function refund_pack_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM refunds LIKE 'pack_amount'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM refunds LIKE 'pack_amount'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 

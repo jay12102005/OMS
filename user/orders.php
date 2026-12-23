@@ -13,10 +13,10 @@ $statusBadge = ['pending' => 'b-amber', 'partial' => 'b-blue', 'delivered' => 'b
 
 render_header(t('myo.title'), 'my');
 ?>
-<?php   // how many coupons this cashier has made in this event (a coupon split by category counts once)
-try { $cq = db()->prepare('SELECT COUNT(DISTINCT COALESCE(CONCAT(\'g\', o.group_id), CONCAT(\'o\', o.id))) FROM orders o WHERE o.user_id = ? AND ' . order_event_sql('o')); $cq->execute([$me['id']]); $myTotal = (int)$cq->fetchColumn(); }
-catch (Throwable $e) { $myTotal = count($orders); } ?>
-<?php $dayAmt = 0.0; foreach ($orders as $o0) $dayAmt += (float)$o0['total_amount'] - (float)$o0['refunded']; ?>
+<?php   // coupons (a coupon split by category counts once) and money of THIS DAY for this cashier - counted in the database, not from the 300 cards shown below. total_amount is already after refunds.
+$myTotal = count($orders); $dayAmt = 0.0;
+try { $cq = db()->prepare('SELECT COUNT(DISTINCT COALESCE(CONCAT(\'g\', o.group_id), CONCAT(\'o\', o.id))), COALESCE(SUM(o.total_amount), 0) FROM orders o WHERE o.user_id = ? AND o.created_at >= ? AND o.created_at < ? AND ' . order_event_sql('o')); $cq->execute([$me['id'], $d1, $d2]); [$myTotal, $dayAmt] = $cq->fetch(PDO::FETCH_NUM); $myTotal = (int)$myTotal; $dayAmt = (float)$dayAmt; }
+catch (Throwable $e) { foreach ($orders as $o0) $dayAmt += (float)$o0['total_amount']; } ?>
 <div class="page-head">
   <h1 class="page-title"><?= e(t('myo.title')) ?></h1>
 <p class="muted my-total" style="margin:.1rem 0 .6rem"><?= e(t('myo.total')) ?>: <b><?= (int)$myTotal ?></b> · <?= e(t('myo.day_amt')) ?>: <b><?= e(money($dayAmt)) ?></b></p>

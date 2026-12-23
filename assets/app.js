@@ -22,17 +22,30 @@ const OMS = (() => {
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 3200);
   }
 
+  const netErr = k => Object.assign(new Error(t(k)), {net: true});   // the answer was lost: the server may or may not have done the work
   async function request(url, opts = {}) {
     let res, data;
     try { res = await fetch(url, {credentials: 'same-origin', ...opts}); }
-    catch (e) { throw new Error(t('err.network')); }
-    try { data = await res.json(); } catch (e) { throw new Error(t('err.bad_response')); }
+    catch (e) { throw netErr('err.network'); }
+    try { data = await res.json(); } catch (e) { throw netErr('err.bad_response'); }
     if (res.status === 401) { location.href = (window.PAGE?.base || '') + '/login.php'; throw new Error(data.error || t('err.login_required')); }
     if (!res.ok || !data.ok) throw new Error(data.error || t('err.generic'));
     return data;
   }
   const get  = url => request(url, {headers: {'Accept': 'application/json'}});
   const post = (url, body) => request(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf()}, body: JSON.stringify(body)});
+
+  // Rush hours / weak network: the same request (same body.rid) is sent again when the answer is lost. The server does the work only once for one rid.
+  const newRid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  async function postSafe(url, body) {
+    for (let n = 0; ; n++) {
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
+      try { return await request(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf()}, body: JSON.stringify(body), signal: ac.signal}); }
+      catch (e) { if (!e.net || n >= 2) throw e; }
+      finally { clearTimeout(tm); }
+      await new Promise(r => setTimeout(r, 700 * (n + 1)));
+    }
+  }
 
   // The QR is always generated from the order code at runtime — no image is saved anywhere
   function qr(el, text, size = 128) {
@@ -166,7 +179,7 @@ const OMS = (() => {
     }
   };
   const readerTrack = () => { const v = document.querySelector('#reader video'); const s = v && v.srcObject; return s && s.getVideoTracks ? s.getVideoTracks()[0] : null; };   // the camera of the html5-qrcode reader
-  return {t, esc, money, weight, wtSep, toast, get, post, qr, printReceipt, giveInit, camFocus, readerTrack};
+  return {t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, qr, printReceipt, giveInit, camFocus, readerTrack};
 })();
 
 /* DIGITS: a phone / PC keyboard set to Gujarati, Hindi or Arabic can type ૩ ३ ٣ instead of 3. Number boxes then stay empty and text boxes get letters that break prices and counts.

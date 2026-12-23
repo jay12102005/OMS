@@ -11,7 +11,7 @@
  */
 function events_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW TABLES LIKE 'events'")->fetchColumn() && (bool)db()->query("SHOW COLUMNS FROM users LIKE 'event_id'")->fetchColumn() && cats_ready(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW TABLES LIKE 'events'") && schema_has("SHOW COLUMNS FROM users LIKE 'event_id'") && cats_ready(); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 
@@ -70,7 +70,7 @@ function sa_sections(): string {
 }
 function sa_sections_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM users LIKE 'sections'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM users LIKE 'sections'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** the event of the login / the event the main admin entered (the Food side) */
@@ -90,7 +90,7 @@ function ev_base(): int {
 /** Book stall section (upgrade.sql section 46) */
 function section_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM events LIKE 'section'")->fetchColumn() && (bool)db()->query("SHOW COLUMNS FROM events LIKE 'parent_id'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM events LIKE 'section'") && schema_has("SHOW COLUMNS FROM events LIKE 'parent_id'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** id of the Book twin of a food event (0 = none yet) */
@@ -145,6 +145,6 @@ function events_guard(): void {
 /** The events table has the columns that keep the super admin name / username / password typed when the event was made (only to show them to the main admin; upgrade §35) */
 function event_admin_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM events LIKE 'admin_password'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM events LIKE 'admin_password'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }

@@ -31,7 +31,7 @@ function reset_slot(?int $ts = null): string {
 /** Does users.pw_locked exist (DB upgraded)? */
 function pw_lock_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW COLUMNS FROM users LIKE 'pw_locked'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW COLUMNS FROM users LIKE 'pw_locked'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 function pw_is_locked(int $uid): bool {

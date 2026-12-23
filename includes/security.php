@@ -19,7 +19,7 @@ const LOGIN_MAX_IP   = 60;    // ... or from one address (many people share one 
 const LOGIN_WINDOW   = 600;   // ... within 10 minutes: login is refused for the rest of the 10 minutes
 function login_log_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'login_attempts'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'login_attempts'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function login_ip(): string { return substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45); }

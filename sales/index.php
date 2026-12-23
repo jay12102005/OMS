@@ -33,6 +33,16 @@ render_header(t('sales.title'), 'deliver');
   <div id="orders" class="order-list"><p class="empty card"><?= e(t('js.loading')) ?></p></div>
 </div>
 
+<!-- Delivery question -->
+<div id="dlvModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dlvTitle">
+  <div class="modal-box dlv-box">
+    <h2 id="dlvTitle"><?= e(t('sales.confirm_title')) ?></h2>
+    <div id="dlvCode" class="oc-code mono big"></div>
+    <p id="dlvItem" class="dlv-item"></p>
+    <div class="dlv-btns"><button type="button" class="btn btn-outline btn-lg" id="dlvNo"><?= e(t('common.cancel')) ?></button><button type="button" class="btn btn-success btn-lg" id="dlvOk"><?= e(t('sales.confirm_ok')) ?></button></div>
+  </div>
+</div>
+
 <!-- QR scanner -->
 <div id="scanModal" class="modal" hidden>
   <div class="modal-box">

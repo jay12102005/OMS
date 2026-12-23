@@ -18,7 +18,7 @@ function today_menu_id(string $cat = 'nasta', int $stall = -1): int {
 /** menus.stall_id there? (upgrade.sql section 64: a Stall Admin can make the menu of his own stall) */
 function menu_stall_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW COLUMNS FROM menus LIKE 'stall_id'")->fetch(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW COLUMNS FROM menus LIKE 'stall_id'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 /** ORDER BY for the user's item list: menu order first, then by name */
@@ -62,7 +62,7 @@ const MAX_COUNTER = 20;
 /** Is stall_items.stop_day there? (safe to deploy the code before the SQL is run) */
 function stop_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW COLUMNS FROM stall_items LIKE 'stop_day'")->fetch(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW COLUMNS FROM stall_items LIKE 'stop_day'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 /** SQL expression (1/0): the stall admin stopped this item today (si = alias of stall_items). The stop ends by itself with the business day. */
@@ -71,14 +71,14 @@ function stopped_sql(string $si = 'si'): string { return stop_ready() ? "($si.st
 /** Is menu_item_sellers.counter there? (safe to deploy the code before the SQL is run) */
 function menu_counter_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = menu_alloc_ready() && (bool)db()->query("SHOW COLUMNS FROM menu_item_sellers LIKE 'counter'")->fetch(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = menu_alloc_ready() && schema_has("SHOW COLUMNS FROM menu_item_sellers LIKE 'counter'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 
 /** Is the per-menu seller table there? (safe to deploy the code before the SQL is run) */
 function menu_alloc_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW TABLES LIKE 'menu_item_sellers'")->fetch(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW TABLES LIKE 'menu_item_sellers'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 /** SQL condition: seller $seller (column or int) is the seller of item $item on business day $day (column/expression/quoted date).
@@ -161,7 +161,7 @@ function user_category(int $uid): string {
 /** Table user_extra_cats (upgrade.sql section 60) there? (safe to deploy the code before the SQL is run) */
 function uec_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW TABLES LIKE 'user_extra_cats'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW TABLES LIKE 'user_extra_cats'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 /** The categories a Coupon Cashier works with: his own first, then the extra ones the stall still has ON. All of them are of ONE order system: Scan & Delivery with Scan & Delivery, Barcode with Barcode (the two have different order pages). */
@@ -219,7 +219,7 @@ function gd_set_item(int $id, bool $on): void {
 }
 function dst_ready(): bool {
     static $ok = null;
-    if ($ok === null) { try { $ok = (bool)db()->query("SHOW TABLES LIKE 'stall_direct_stock'")->fetchColumn(); } catch (Throwable $e) { $ok = false; } }
+    if ($ok === null) { try { $ok = schema_has("SHOW TABLES LIKE 'stall_direct_stock'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
 
@@ -231,4 +231,18 @@ function item_code_sel(string $a = 'i.'): string {
 function item_code_tag(array $i): string {
     $c = trim((string)($i['barcode'] ?? '')); if ($c === '') $c = trim((string)($i['isbn'] ?? ''));
     return $c === '' ? '' : ' <span class="muted small mono bc-tag">▥ ' . e($c) . '</span>';
+}
+
+/** Stock of an item in a stall that is NOT held by coupons already taken (taken but not yet given, suspected ones excluded). A return / damage / gift may only take this much,
+ *  otherwise the seller later finds "not enough stock in your stall" for a coupon that was already sold. Call inside the transaction (it locks the stock row). */
+function stall_free_stock(PDO $pdo, int $stallId, int $itemId): int {
+    $l = $pdo->prepare('SELECT stock FROM stall_items WHERE stall_id = ? AND item_id = ? FOR UPDATE'); $l->execute([$stallId, $itemId]); $stock = (int)$l->fetchColumn();
+    $h = $pdo->prepare('SELECT COALESCE(SUM(oi.qty - oi.delivered_qty), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.item_id = ? AND o.stall_id = ? AND oi.delivered_qty < oi.qty' . suspect_not_sql('o'));
+    $h->execute([$itemId, $stallId]);
+    return max(0, $stock - (int)$h->fetchColumn());
+}
+/** throws when more than the free stock is asked for */
+function stall_free_guard(PDO $pdo, int $stallId, int $itemId, int $qty, string $name): void {
+    $free = stall_free_stock($pdo, $stallId, $itemId);
+    if ($qty > $free) throw new RuntimeException(t('sr.err_held', ['name' => $name, 'n' => $free]));
 }

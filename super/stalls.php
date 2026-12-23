@@ -72,8 +72,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($which === 'cash') {
                     $hadToday = false;
                     if ($fl['cash'] && empty($fl['pending']) && scs_pending_ready()) { $hq = $pdo->prepare('SELECT 1 FROM orders o WHERE o.stall_id = ? AND o.category = ? AND ' . biz_day_sql('o.created_at') . ' = ? LIMIT 1'); $hq->execute([$sid, $c, business_date()]); $hadToday = (bool)$hq->fetchColumn(); }
-                    if ($fl['cash'] && !empty($fl['pending'])) {   // OFF was waiting for the tally: switched back, the category stays ON (Serving stays OFF until it is switched ON)
-                        $pdo->prepare('UPDATE stall_categories SET off_pending = 0 WHERE stall_id = ? AND cat_key = ?')->execute([$sid, $c]);
+                    if ($fl['cash'] && !empty($fl['pending'])) {   // OFF was waiting for the tally: switched back, the category stays ON and Serving comes back ON with it
+                        $pdo->prepare('UPDATE stall_categories SET off_pending = 0, serving_on = ? WHERE stall_id = ? AND cat_key = ?')->execute([cat_mode($c) === 'barcode' ? 0 : 1, $sid, $c]);
                         flash(t('scs.pend_cancel', ['stall' => $stall['name'], 'cat' => cat_name($c)]));
                     } elseif ($hadToday) {   // there is cash of today: first stop the orders, the cash side stays as it is until it is collected and tally (button "Close")
                         $n = seller_off_finalize($pdo, $sid, $c);
@@ -84,7 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->prepare('UPDATE stall_categories SET cash_on = 0, serving_on = 0' . (scs_pending_ready() ? ', off_pending = 0' : '') . ' WHERE stall_id = ? AND cat_key = ?')->execute([$sid, $c]);
                         flash(t('scs.cat_off', ['stall' => $stall['name'], 'cat' => cat_name($c), 'n' => $n]));
                     } else {
-                        $pdo->prepare('UPDATE stall_categories SET cash_on = 1, serving_on = 0 WHERE stall_id = ? AND cat_key = ?')->execute([$sid, $c]);   // Serving stays OFF until it is switched ON
+                        $pdo->prepare('UPDATE stall_categories SET cash_on = 1, serving_on = ? WHERE stall_id = ? AND cat_key = ?')->execute([cat_mode($c) === 'barcode' ? 0 : 1, $sid, $c]);   // Serving comes ON with the category (else every coupon would be closed as delivered at once)
                         flash(t('scs.cat_on', ['stall' => $stall['name'], 'cat' => cat_name($c)]));
                     }
                 } elseif (!$fl['cash']) {

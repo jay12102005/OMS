@@ -9,7 +9,7 @@ function chat_ready(): bool {
     if ($r === null && isset($_SESSION['_chat_ok']) && $_SESSION['_chat_ok'][1] > time() - 300) $r = (bool)$_SESSION['_chat_ok'][0];   // checked at most every 5 minutes per session
     if ($r === null) {
         try {
-            $r = (bool)db()->query("SHOW TABLES LIKE 'chat_messages'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'tech_stalls'")->fetchColumn() && (bool)db()->query("SHOW TABLES LIKE 'chat_alarms'")->fetchColumn();
+            $r = schema_has("SHOW TABLES LIKE 'chat_messages'") && schema_has("SHOW TABLES LIKE 'tech_stalls'") && schema_has("SHOW TABLES LIKE 'chat_alarms'");
             if ($r) { $c = db()->query("SHOW COLUMNS FROM users LIKE 'role'")->fetch(); $r = $c && strpos((string)$c['Type'], "'tech'") !== false; }
         } catch (Throwable $e) { $r = false; }
         if (session_status() === PHP_SESSION_ACTIVE) $_SESSION['_chat_ok'] = [$r ? 1 : 0, time()];
@@ -61,7 +61,7 @@ function chat_dm_ready(): bool {
     static $r = null;
     if ($r === null && isset($_SESSION['_chat_dm']) && $_SESSION['_chat_dm'][1] > time() - 300) $r = (bool)$_SESSION['_chat_dm'][0];
     if ($r === null) {
-        try { $r = (bool)db()->query("SHOW COLUMNS FROM chat_messages LIKE 'to_user'")->fetch(); } catch (Throwable $e) { $r = false; }
+        try { $r = schema_has("SHOW COLUMNS FROM chat_messages LIKE 'to_user'"); } catch (Throwable $e) { $r = false; }
         if (session_status() === PHP_SESSION_ACTIVE) $_SESSION['_chat_dm'] = [$r ? 1 : 0, time()];
     }
     return $r;

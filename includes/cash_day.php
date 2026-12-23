@@ -4,12 +4,12 @@
  *  Edit: the super admin allows ONE edit round for a submitted day; the cash person edits that date and submits the day again, which locks it again. */
 function cash_edit_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'cash_day_edits'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'cash_day_edits'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function cash_days_cols(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM cash_days LIKE 'edit_count'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM cash_days LIKE 'edit_count'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function cash_edit_granted(int $sid, string $date): bool {

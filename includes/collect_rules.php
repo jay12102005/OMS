@@ -26,7 +26,7 @@ function mode_label(string $key): string {
 function unlock_key_valid(string $key): bool { return $key === 'cash' || $key === 'online' || (str_starts_with($key, 'online:') && cat_valid(substr($key, 7))); }
 function unlock_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'collection_unlocks'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'collection_unlocks'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function is_unlocked(int $sid, string $date, string $mode): bool {

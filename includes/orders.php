@@ -12,7 +12,7 @@ function seller_scope_sql(bool $pendingOnly = false): string {
 }
 function order_items_has_is_open(): bool {
     static $has = null;
-    if ($has === null) { try { $has = (bool)db()->query("SHOW COLUMNS FROM order_items LIKE 'is_open'")->fetch(); } catch (Throwable $e) { $has = false; } }
+    if ($has === null) { try { $has = schema_has("SHOW COLUMNS FROM order_items LIKE 'is_open'"); } catch (Throwable $e) { $has = false; } }
     return $has;
 }
 
@@ -22,7 +22,7 @@ function order_items_has_is_open(): bool {
 /** orders.group_id (upgrade.sql section 61): the parts of ONE cart that was split by category share it. Without the column every cart stays one order. */
 function ogrp_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM orders LIKE 'group_id'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM orders LIKE 'group_id'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** WHERE part for "the order with this code, or any order of the same group" (placeholders: code, code) */
@@ -99,7 +99,7 @@ function fetch_orders(PDO $pdo, string $where = '1=1', array $params = [], strin
         $out[] = [
             'id' => (int)$o['id'], 'stall_name' => (string)($stN[(int)$o['stall_id']] ?? ''), 'barcode' => (cat_mode((string)($o['category'] ?? '')) === 'barcode'), 'code' => $o['order_code'], 'customer' => $o['customer'], 'username' => $o['username'], 'payment' => $o['payment_method'],
             'total_qty' => $sellerId !== null ? $tq : (int)$o['total_qty'], 'total_weight' => $sellerId !== null ? $tw : (float)$o['total_weight'], 'total_amount' => $sellerId !== null ? $ta : (float)$o['total_amount'],
-            'group' => (int)($o['group_id'] ?? 0), 'wait' => deliver_wait_left((string)$o['created_at']), 'created_at' => $o['created_at'], 'created_label' => fmt_dt(strtotime($o['created_at'])),
+            'group' => (int)($o['group_id'] ?? 0), 'created_at' => $o['created_at'], 'created_label' => fmt_dt(strtotime($o['created_at'])),
             'refunded' => (float)($o['refund_total'] ?? 0),
             'status' => !$items ? 'refunded' : ($td === 0 ? 'pending' : ($td >= $tq ? 'delivered' : 'partial')),
             'items' => $items, 'coupons' => $cps[(int)$o['id']] ?? [], 'book' => function_exists('is_book') && is_book(),

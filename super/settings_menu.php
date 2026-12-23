@@ -14,11 +14,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'perm_toggle') {   // Menu permission ON / OFF (stall admin makes the menu of his stall)
         if (!$ready) flash(t('cset.err_sql'), 'error');
         else { $was = smk_perm_on(); setting_set('stall_menu_perm', $was ? '0' : '1'); flash(t($was ? 'smk.perm_now_off' : 'smk.perm_now_on')); }
-    } elseif (($_POST['action'] ?? '') === 'dwait_save') {   // Delivery wait
-        $sec = trim((string)($_POST['sec'] ?? ''));
-        if (!$ready) flash(t('cset.err_sql'), 'error');
-        elseif (!ctype_digit($sec) || (int)$sec > 3600) flash(t('dwait.err_val'), 'error');
-        else { setting_set('deliver_wait', (string)(int)$sec); flash(t('dwait.saved')); }
     } elseif (($_POST['action'] ?? '') === 'susp_early_save') {   // suspected N minutes before the godown return time
         $em = trim((string)($_POST['em'] ?? ''));
         if (!$ready || !suspect_ready()) flash(t('cset.err_sql'), 'error');
@@ -70,15 +65,6 @@ $H = DAY_ROLLOVER_HOUR; $menuNow = date('Y-m-d', now_ts() - $H * 3600);
   <form method="post" class="inline-form"><?= csrf_field() ?><input type="hidden" name="action" value="cross_toggle">
     <button class="sw <?= $xOn ? 'sw-on' : 'sw-off' ?>" <?= $ready ? '' : 'disabled' ?> onclick="return confirm(<?= e(json_encode(t($xOn ? 'oi.confirm_off' : 'oi.confirm_on'), JSON_UNESCAPED_UNICODE)) ?>)"><i></i><span><?= e($xOn ? t('cset.on') : t('cset.off')) ?></span></button></form>
   <p class="muted small"><?= e(t($xOn ? 'oi.on_note' : 'oi.off_note')) ?></p>
-</section>
-<section class="card">
-  <h2>⏳ <?= e(t('dwait.title')) ?></h2>
-  <p class="muted small"><?= e(t('dwait.note')) ?></p>
-  <p class="muted small">⚠ <?= e(t('dwait.serv_note')) ?></p>
-  <form method="post" class="form-row"><?= csrf_field() ?><input type="hidden" name="action" value="dwait_save">
-    <label class="field"><span><?= e(t('dwait.sec')) ?></span><input type="number" name="sec" min="0" max="3600" value="<?= deliver_wait_sec() ?>" inputmode="numeric"></label>
-    <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.save')) ?></button></div>
-  </form>
 </section>
 <?php $sOn = suspect_on(); $sm = suspect_minutes() ?: 180; ?>
 <section class="card">

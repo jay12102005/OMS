@@ -5,7 +5,7 @@ require_once __DIR__ . '/user_collect.php';
  *  Table direct_collections (upgrade.sql section 20). Tally: its cash total is compared with the Cash Collection Report (cash person) of the same stall + category. */
 function direct_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'direct_collections'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'direct_collections'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** categories this stall has (ticked) but that are OFF in Settings, limited to what the logged-in stall admin manages */
@@ -21,7 +21,7 @@ function direct_totals(PDO $pdo, string $from, string $to, int $stallId = 0): ar
 
 function dcn_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM direct_collections LIKE 'n500'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM direct_collections LIKE 'n500'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** note counts + coin from POST; returns [counts, coin, ok] */

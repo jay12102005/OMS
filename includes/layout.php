@@ -177,7 +177,7 @@ function render_footer(array $scripts = [], array $data = [], bool $scanner = fa
     $data['base'] = BASE;
     ?>
 </main>
-<p class="app-ver">v361 · 2026-12-22</p>
+<p class="app-ver">v366 · 2026-12-23</p>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <div id="receipt" class="receipt"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>

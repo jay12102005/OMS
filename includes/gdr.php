@@ -7,7 +7,7 @@
  * Everything is logged in gdr_log; the report shows godown / given / stall added / sold / returned. Stock-only items are not touched (as the daily reset). */
 function gdr_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW TABLES LIKE 'gdr_log'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW TABLES LIKE 'gdr_log'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 function gdr_cats(): array { $v = (string)setting_get('gdr_cats', ''); return $v === '' ? [] : array_values(array_filter(explode(',', $v), 'cat_valid')); }

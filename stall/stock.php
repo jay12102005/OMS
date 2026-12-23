@@ -125,7 +125,7 @@ if ($orders) {
 }
 $forBy = so_for_map(array_map(fn($l) => (int)$l['id'], array_merge([], ...array_values($lines))));
 $dirHist = []; if (dst_ready()) { $par2 = [$sid]; $dw2 = day_sql('d.created_at', $day, $par2); $dq = $pdo->prepare('SELECT d.*, u.name AS by_name FROM stall_direct_stock d JOIN users u ON u.id = d.added_by WHERE d.stall_id = ?' . $dw2 . ' ORDER BY d.id DESC LIMIT 200'); $dq->execute($par2); $dirHist = $dq->fetchAll(); }
-$flow = stall_item_flow($pdo, [$sid]);   // sold / unsold / suspected of every item of this stall (whole event)
+$flow = stall_item_flow($pdo, [$sid], $day[0] === 'all' ? '' : $day[0], $day[0] === 'all' ? '' : $day[0]);   // sold / unsold / suspected of every item of this stall: of the picked date (All dates = whole event)
 render_header(t('nav.stock_order'), 'stock');
 render_stall_bar($me, $stall, 'stock');
 ?>
@@ -134,6 +134,7 @@ render_stall_bar($me, $stall, 'stock');
 
 <section class="card tblkeep">
   <h2><?= e(t('so.flow_title')) ?></h2>
+  <?= day_bar($day) ?>
   <?php if (!$items): ?><p class="empty"><?= e(t('items.empty')) ?></p><?php else: ?>
   <?php foreach ($stallCats as $c): $ci = array_values(array_filter($items, fn($x) => ($x['category'] ?? 'nasta') === $c)); if (!$ci) continue; ?>
   <details class="so-cat card-lite">

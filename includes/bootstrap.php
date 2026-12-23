@@ -44,6 +44,22 @@ function db(): PDO {
     return $pdo;
 }
 
+/** Does this table / column exist? ($sql = a SHOW TABLES / SHOW COLUMNS query.) Every request asks this many times, which is slow in rush hours, so a "yes" is remembered
+ *  for 10 minutes in a small temp file. A "no" is never remembered: after upgrade.sql is run the new tables / columns are found at once. */
+function schema_has(string $sql): bool {
+    static $yes = null, $new = false, $file = '';
+    if ($yes === null) {
+        $file = sys_get_temp_dir() . '/oms_schema_' . md5(DB_HOST . '|' . DB_NAME . '|' . __DIR__) . '.json';
+        $d = json_decode((string)@file_get_contents($file), true);
+        $yes = is_array($d) && is_array($d['yes'] ?? null) && abs(time() - (int)($d['t'] ?? 0)) < 600 ? $d : ['t' => time(), 'yes' => []];
+        register_shutdown_function(function () use (&$yes, &$new, &$file): void { if ($new) @file_put_contents($file, json_encode($yes), LOCK_EX); });
+    }
+    if (isset($yes['yes'][$sql])) return true;
+    if (!db()->query($sql)->fetch()) return false;
+    $yes['yes'][$sql] = 1; $new = true;
+    return true;
+}
+
 events_guard();   // multi event tables must exist (upgrade.sql section 16)
 
 // The hour at which the business day (and with it the menu) changes: Settings > Menu time, default 2 AM
@@ -210,11 +226,19 @@ function weight_fmt($g): string {
 
 // ---- Order ID: 6 chars, CAPITAL letters + digits (any mix, 36^6 = 2,176,782,336 codes). Unique INSIDE one event: another event may use the same code. ----
 // (orders of the old format - small letters too - stay valid and are still found.)
+/* One press = one job. The page sends a random id (rid) with an order / delivery and sends the SAME id again when the answer was lost (weak network, rush hours).
+ * The finished ones are kept in the login's session; a session handles one request at a time, so a repeat always waits for the first one and then finds it here. */
+function rid_clean($r): string { return is_string($r) && preg_match('/^[a-z0-9-]{8,40}$/', $r) ? $r : ''; }
+function rid_done(string $kind, string $rid, string $what): int { $d = $rid !== '' ? ($_SESSION['rids'][$kind . ':' . $rid] ?? null) : null; return $d && $d[0] === md5($what) ? (int)$d[1] : 0; }
+function rid_save(string $kind, string $rid, string $what, int $orderId): void {
+    if ($rid === '') return;
+    $_SESSION['rids'][$kind . ':' . $rid] = [md5($what), $orderId]; $_SESSION['rids'] = array_slice($_SESSION['rids'], -40, null, true);
+}
 function valid_order_code(string $c): bool { return (bool)preg_match('/^[A-Z0-9]{6}$/', $c); }
 /** Does the orders table keep an event_id (upgrade_37.sql)? Then the code is unique per event; before it, per whole database. */
 function orders_ev_ready(): bool {
     static $r = null;
-    if ($r === null) { try { $r = (bool)db()->query("SHOW COLUMNS FROM orders LIKE 'event_id'")->fetchColumn(); } catch (Throwable $e) { $r = false; } }
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM orders LIKE 'event_id'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
 /** SQL part: the order alias belongs to this event (through its stall) - used by every lookup by code so two events never mix */
