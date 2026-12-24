@@ -136,11 +136,12 @@ function suspect_revert(PDO $pdo, array $me, int $orderId): void {
     } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
 }
 /** Stall report: number + amount of the suspected orders of the stalls in the period (business dates). $oCat = cat_pick_sql('o.category', ...) */
-/** count of suspected coupons + the amount of their packets that are still NOT given (the delivered part of a coupon is not counted): amt = without packaging, pack = the packaging charge of the same packets */
+/** count of suspected coupons (a coupon split by category is ONE coupon, as on the Suspected refund page) + the amount of their packets that are still NOT given (the delivered part of a coupon is not counted): amt = without packaging, pack = the packaging charge of the same packets */
 function suspect_summary(PDO $pdo, array $stallIds, string $from, string $to, string $oCat = ''): array {
     if (!suspect_on() || !$stallIds) return ['n' => 0, 'amt' => 0.0, 'pack' => 0.0];
     $in = implode(',', array_map('intval', $stallIds)); $H = (int)DAY_ROLLOVER_HOUR;
-    $q = $pdo->prepare("SELECT COUNT(*) n, COALESCE(SUM((SELECT SUM((oi.qty - oi.delivered_qty) * (oi.price - oi.pack_charge)) FROM order_items oi WHERE oi.order_id = o.id)), 0) amt, COALESCE(SUM((SELECT SUM((oi.qty - oi.delivered_qty) * oi.pack_charge) FROM order_items oi WHERE oi.order_id = o.id)), 0) pack FROM orders o WHERE o.stall_id IN ($in) AND o.created_at >= DATE_ADD(?, INTERVAL $H HOUR) AND o.created_at < DATE_ADD(?, INTERVAL " . (24 + $H) . " HOUR) AND " . suspect_is_sql('o') . $oCat);
+    require_once __DIR__ . '/orders.php'; $one = ogrp_ready() ? 'COALESCE(o.group_id, o.id)' : 'o.id';
+    $q = $pdo->prepare("SELECT COUNT(DISTINCT $one) n, COALESCE(SUM((SELECT SUM((oi.qty - oi.delivered_qty) * (oi.price - oi.pack_charge)) FROM order_items oi WHERE oi.order_id = o.id)), 0) amt, COALESCE(SUM((SELECT SUM((oi.qty - oi.delivered_qty) * oi.pack_charge) FROM order_items oi WHERE oi.order_id = o.id)), 0) pack FROM orders o WHERE o.stall_id IN ($in) AND o.created_at >= DATE_ADD(?, INTERVAL $H HOUR) AND o.created_at < DATE_ADD(?, INTERVAL " . (24 + $H) . " HOUR) AND " . suspect_is_sql('o') . $oCat);
     $q->execute([$from, $to]); $r = $q->fetch();
     return ['n' => (int)$r['n'], 'amt' => round((float)$r['amt'], 2), 'pack' => round((float)$r['pack'], 2)];
 }

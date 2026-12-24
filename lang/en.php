@@ -1776,6 +1776,7 @@ return [
     'spr.confirm' => 'Give a refund of {amt} for coupon {code}? This can not be undone.',
     'spr.err_changed' => 'This coupon has changed. Check the amount and press again.',
     'spr.err_request' => 'The Coupon Cashier already sent a refund request for this coupon. Accept or reject it on the Refund requests page first.',
+    'spr.more' => 'Only the newest {n} coupons are listed. Pick a date or category to see the others.',
     'spr.history' => 'Refunds you gave',
     'spr.history_note' => 'By the date on which the refund was given.',
     'spr.cash_note' => 'Refund by the stall admin {amt} (taken out of Collected)',
