@@ -386,6 +386,17 @@ td.act{text-align:right}
 /* ---- Stalls / cash collection / stock order ---- */
 .stall-bar{margin:-.2rem 0 .8rem;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
 .stall-bar select{padding:.35rem .6rem;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+/* stall report: stall box with tick boxes */
+.stall-pick{position:relative;min-width:11rem;max-width:100%}
+.stall-pick summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:.6rem;padding:.5rem .7rem;border:1px solid var(--line);border-radius:8px;background:#fff}
+.stall-pick summary::-webkit-details-marker{display:none}
+.stall-pick summary::after{content:'▾';color:var(--muted)}
+.stall-pick summary span{overflow-wrap:anywhere}
+.stall-pick-box{position:absolute;left:0;top:calc(100% + 4px);z-index:30;min-width:100%;width:max-content;max-width:88vw;max-height:60vh;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:.4rem}
+.stall-pick-box label{display:flex;align-items:center;gap:.6rem;padding:.5rem .55rem;border-radius:7px;cursor:pointer}
+.stall-pick-box label:hover{background:var(--sec-bg,#e6efed)}
+.stall-pick-box input{width:1.1rem;height:1.1rem;margin:0;flex:0 0 auto}
+.stall-pick-box .btn{width:100%;margin-top:.35rem;position:sticky;bottom:0}
 .stat-warn b{color:#b45309}
 .pw{background:var(--grey-l);padding:.15rem .5rem;border-radius:6px;font-weight:700;letter-spacing:.03em;user-select:all}
 .sellers-pick{border:1px solid var(--line);border-radius:8px;padding:.3rem .8rem .5rem;min-width:200px;margin:0;align-self:flex-end}

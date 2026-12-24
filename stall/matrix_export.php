@@ -8,13 +8,13 @@ $pdo = db();
 [$from, $to] = matrix_dates($_GET);
 if ($me['role'] === 'stall_admin') $ids = [(int)$me['stall_id']];
 else {
-    $sel = (int)($_GET['stall'] ?? 0);
-    $ids = $sel ? [$sel] : array_map('intval', $pdo->query("SELECT id FROM stalls WHERE event_id = " . ev() . " AND type = 'food' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
+    $sel = is_string($_GET['stall'] ?? null) ? array_values(array_unique(array_filter(array_map('intval', explode(',', $_GET['stall']))))) : [];   // one or several stalls: 9,10
+    $ids = $sel ?: array_map('intval', $pdo->query("SELECT id FROM stalls WHERE event_id = " . ev() . " AND type = 'food' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
 }
 $chk = $pdo->prepare("SELECT id FROM stalls WHERE event_id = " . ev() . " AND type = 'food' AND id IN (" . implode(',', array_fill(0, max(1, count($ids)), '?')) . ')'); $chk->execute($ids ?: [0]);
 $ids = array_map('intval', $chk->fetchAll(PDO::FETCH_COLUMN));
 $m = sales_matrix($pdo, $ids, $from, $to, matrix_mode($_GET), matrix_cat($_GET), matrix_item($_GET), matrix_src($_GET), matrix_ctype($_GET));
-$tag = ($from === $to ? $from : $from . '_to_' . $to) . (count($ids) === 1 ? '-stall' . $ids[0] : '-all-stalls') . (matrix_cat($_GET) !== '' ? '-' . str_replace(',', '-', matrix_cat($_GET)) : '');
+$tag = ($from === $to ? $from : $from . '_to_' . $to) . (count($ids) === 1 ? '-stall' . $ids[0] : (!empty($sel) ? '-stalls-' . implode('-', $ids) : '-all-stalls')) . (matrix_cat($_GET) !== '' ? '-' . str_replace(',', '-', matrix_cat($_GET)) : '');
 if (($_GET['format'] ?? 'xlsx') === 'xlsx') sales_matrix_xlsx($m, 'sales-report-' . $tag . '.xlsx');
 bk_hook('matrix', $m);
 ?><!DOCTYPE html>

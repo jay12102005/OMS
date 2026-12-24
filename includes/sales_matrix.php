@@ -75,6 +75,36 @@ function matrix_chips(array $cats, string $cat, string $view, array $keep, strin
   window.addEventListener("pageshow", function (ev) { if (ev.persisted) location.reload(); });
 })();</script>';
 }
+/** food stalls of the event: [id => name] */
+function matrix_food_stalls(PDO $pdo): array { return $pdo->query('SELECT id, name FROM stalls WHERE event_id = ' . ev() . " AND type = 'food' ORDER BY name, id")->fetchAll(PDO::FETCH_KEY_PAIR); }
+/** ?stall=9 | ?stall=9,10 | ?stall[]=9&stall[]=10 -> the picked food stalls of this event; [] = every stall ('all', nothing valid, or all of them ticked) */
+function matrix_stalls_raw($v, array $food): array {
+    $l = is_array($v) ? array_filter($v, 'is_string') : explode(',', (string)$v);
+    if (in_array('all', $l, true)) return [];
+    $ids = array_values(array_filter(array_unique(array_map('intval', $l)), fn($x) => isset($food[$x]))); sort($ids);
+    return count($ids) > 1 && count($ids) === count($food) ? [] : $ids;
+}
+/** Super admin: the stall box with tick boxes (one stall = its detailed report, several stalls = one sheet of these stalls). $sel = picked ids, [] = all; $keep = the filters that stay */
+function render_stall_pick(array $food, array $sel, array $keep): void {
+    $lab = $sel ? implode(', ', array_map(fn($x) => $food[$x] ?? '', $sel)) : t('mx.all_stalls'); ?>
+<form method="get" class="stall-bar"><span><?= e(t('common.stall')) ?>:</span>
+  <?php foreach ($keep as $k => $v): if (is_string($v) && $v !== ''): ?><input type="hidden" name="<?= e($k) ?>" value="<?= e($v) ?>"><?php endif; endforeach; ?>
+  <input type="hidden" name="stall[]" value="">
+  <details class="stall-pick"><summary><span><?= e($lab) ?></span></summary>
+    <div class="stall-pick-box">
+      <label><input type="checkbox" name="stall[]" value="all" <?= $sel ? '' : 'checked' ?>> <b><?= e(t('mx.all_stalls')) ?></b></label>
+      <?php foreach ($food as $id => $n): ?><label><input type="checkbox" name="stall[]" value="<?= (int)$id ?>" <?= in_array((int)$id, $sel, true) ? 'checked' : '' ?>> <?= e($n) ?></label><?php endforeach; ?>
+      <button class="btn btn-primary btn-sm"><?= e(t('common.apply')) ?></button>
+    </div></details></form>
+<script>(function () {
+  var d = document.querySelector('.stall-pick'), all = d.querySelector('input[value=all]'), one = [].slice.call(d.querySelectorAll('input:not([value=all])'));
+  d.addEventListener('change', function (ev) {
+    if (ev.target === all) { if (all.checked) one.forEach(function (x) { x.checked = false; }); } else all.checked = false;
+    if (!one.some(function (x) { return x.checked; })) all.checked = true;
+  });
+  document.addEventListener('click', function (ev) { if (d.open && !d.contains(ev.target)) d.open = false; });
+})();</script>
+<?php }
 /** the report itself for the picked view(s): '' = the full sheet; several views = one table under the other */
 function render_matrix_views(PDO $pdo, array $m, array $stallIds, string $views, int $itemId = 0): void {
     if ($views === '') { render_sales_matrix($m); return; }
@@ -206,7 +236,7 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
     $u->execute(array_merge($stallIds, [$from, $to]));
     $uns = $u->fetch();   // value and packing charge of the same undelivered packets
     return ['cat' => $cat, 'mode' => $mode, 'src' => $src, 'bk' => $bk, 'disc' => $disc, 'ctype' => $ctype, 'split' => $split, 'filtered' => ($itemId > 0 || $godown || in_array($ctype, ['combo', 'nocombo'], true)), 'stall_names' => implode(', ', array_column($realStalls, 'name')),
-            'colhead' => $byDate ? (count($realStalls) === 1 ? $realStalls[0]['name'] : t('mx.all_stalls')) : t('common.stall'),
+            'colhead' => $byDate ? (count($realStalls) === 1 || count($realStalls) < count(matrix_food_stalls($pdo)) ? implode(', ', array_column($realStalls, 'name')) : t('mx.all_stalls')) : t('common.stall'),
             'daytot' => array_map(fn($v) => round($v, 2), $dayAmt),
             'stalls' => $stalls, 'items' => $items, 'sub' => $sub, 'refund' => $refund, 'pack' => $pack, 'total' => $total, 'cash' => $cash, 'combined' => $combined,
             'diff' => round($cash - $total, 2), 'grand' => $cash, 'unsold' => round((float)$uns['a'], 2), 'unsold_pack' => round((float)$uns['p'], 2), 'susp' => $susp,
