@@ -15,6 +15,8 @@ foreach ($q->fetchAll() as $r) $rep[(int)$r['stall_id']]['online'] = (float)$r['
 $col = [];   // stall => [cash, online, n]  = collected from users
 $q = $pdo->prepare('SELECT stall_id, COUNT(*) n, SUM(cash_total) cash, SUM(online_amount) online FROM user_collections WHERE entry_date BETWEEN ? AND ? AND user_id IN (SELECT id FROM users WHERE category ' . $inc . ') GROUP BY stall_id'); $q->execute([$from, $to]);
 foreach ($q->fetchAll() as $r) $col[(int)$r['stall_id']] = ['cash' => (float)$r['cash'], 'online' => (float)$r['online'], 'n' => (int)$r['n']];
+$self = self_sales($pdo, $from, $to, [], ' AND o.category ' . $inc);   // self orders of the stall admins: collected by themselves
+foreach ($self as $r) { $i = (int)$r['stall_id']; $col[$i] ??= ['cash' => 0.0, 'online' => 0.0, 'n' => 0]; $col[$i][$r['pm']] += (float)$r['s']; }
 $dir = direct_totals($pdo, $from, $to);   // direct collection (categories without users): its cash joins "from users", its online joins the online line (only when all categories are shown)
 if ($on) foreach ($dir as $i => $byc) { $dc = 0.0; $do = 0.0; foreach ($byc as $c => $a) { if (!in_array($c, $cset, true)) continue; $dc += $a['cash']; $do += $a['online']; }    if ($dc > 0 || $do > 0) $col[$i] = ['cash' => ($col[$i]['cash'] ?? 0) + $dc, 'online' => ($col[$i]['online'] ?? 0) + $do, 'n' => $col[$i]['n'] ?? 0]; }
 $ord = [];   // stall => [cash, online]  = orders taken
@@ -27,6 +29,7 @@ $q = $pdo->prepare('SELECT stall_id, ' . ($rdy ? "COALESCE(category, '')" : "''"
 foreach ($q->fetchAll() as $r) $onc[(int)$r['stall_id']][(string)$r['c']]['r'] = (float)$r['s'];
 $q = $pdo->prepare('SELECT uc.stall_id, u.category c, SUM(uc.online_amount) s FROM user_collections uc JOIN users u ON u.id = uc.user_id WHERE uc.entry_date BETWEEN ? AND ? AND u.category ' . $inc . ' GROUP BY uc.stall_id, u.category'); $q->execute([$from, $to]);
 foreach ($q->fetchAll() as $r) $onc[(int)$r['stall_id']][(string)$r['c']]['c'] = (float)$r['s'];
+foreach ($self as $r) if ($r['pm'] === 'online') $onc[(int)$r['stall_id']][(string)$r['category']]['c'] = ($onc[(int)$r['stall_id']][(string)$r['category']]['c'] ?? 0) + (float)$r['s'];
 if ($on) foreach ($dir as $i => $byc) foreach ($byc as $c => $a) if (in_array($c, $cset, true) && $a['online'] > 0) $onc[$i][$c]['c'] = ($onc[$i][$c]['c'] ?? 0) + $a['online'];
 $q = $pdo->prepare('SELECT o.stall_id, o.category c, SUM(o.total_amount) s FROM orders o WHERE ' . uc_order_range_sql() . ' AND o.category ' . $inc . ' AND o.stall_id IN (SELECT id FROM stalls WHERE event_id = ' . (int)ev() . ") AND o.payment_method = 'online' GROUP BY o.stall_id, o.category"); $q->execute([$from, $to]);
 foreach ($q->fetchAll() as $r) $onc[(int)$r['stall_id']][(string)$r['c']]['o'] = (float)$r['s'];
@@ -65,6 +68,7 @@ if (online_cat_ready()) {   // online money by category: cash person vs users + 
 }
 $q = $pdo->prepare("SELECT uc.stall_id, u.category, SUM(uc.online_amount) s FROM user_collections uc JOIN users u ON u.id = uc.user_id WHERE uc.entry_date BETWEEN ? AND ? AND u.category $inc AND uc.stall_id IN (SELECT id FROM stalls WHERE event_id = " . (int)ev() . ") GROUP BY uc.stall_id, u.category"); $q->execute([$from, $to]);
 foreach ($q->fetchAll() as $r) $cc_[$r['category']][(int)$r['stall_id']]['uo'] = (float)$r['s'];
+foreach ($self as $r) { $k = $r['pm'] === 'online' ? 'uo' : 'uc'; $cc_[$r['category']][(int)$r['stall_id']][$k] = ($cc_[$r['category']][(int)$r['stall_id']][$k] ?? 0) + (float)$r['s']; }
 $q = $pdo->prepare('SELECT o.category, o.stall_id, SUM(o.total_amount) s FROM orders o WHERE ' . uc_order_range_sql() . ' AND o.category ' . $inc . ' AND o.stall_id IN (SELECT id FROM stalls WHERE event_id = ' . (int)ev() . ') AND o.payment_method <> \'online\' GROUP BY o.category, o.stall_id'); $q->execute([$from, $to]);
 foreach ($q->fetchAll() as $r) $cc_[$r['category']][(int)$r['stall_id']]['oc'] = (float)$r['s'];
 if (!$on) {   // online orders by category (only the OFF layout needs them: collected vs orders)

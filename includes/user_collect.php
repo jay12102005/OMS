@@ -7,6 +7,16 @@ function uc_order_range_sql(): string {
     return 'o.created_at >= DATE_ADD(?, INTERVAL ' . (int)DAY_ROLLOVER_HOUR . ' HOUR) AND o.created_at < DATE_ADD(?, INTERVAL ' . (24 + (int)DAY_ROLLOVER_HOUR) . ' HOUR)';
 }
 
+/** Self orders (sold by a stall admin himself, Settings > Other setting): the money is already with him, so it counts as collected. Rows [stall_id, user_id, category, pm (cash|online), s]; [] when there are none. $catSql = " AND o.category ..." */
+function self_sales(PDO $pdo, string $from, string $to, array $stallIds = [], string $catSql = ''): array {
+    static $adm = []; $e = (int)ev();
+    if (!isset($adm[$e])) $adm[$e] = array_map('intval', $pdo->query("SELECT u.id FROM users u JOIN stalls s ON s.id = u.stall_id WHERE u.role = 'stall_admin' AND s.event_id = $e")->fetchAll(PDO::FETCH_COLUMN));
+    if (!$adm[$e]) return [];
+    $st = $pdo->prepare("SELECT o.stall_id, o.user_id, o.category, IF(o.payment_method = 'online', 'online', 'cash') pm, SUM(o.total_amount) s FROM orders o WHERE o.user_id IN (" . implode(',', $adm[$e]) . ') AND ' . uc_order_range_sql() . $catSql
+        . ' AND o.stall_id IN (' . ($stallIds ? implode(',', array_map('intval', $stallIds)) : "SELECT id FROM stalls WHERE event_id = $e") . ') GROUP BY o.stall_id, o.user_id, o.category, pm');
+    $st->execute([$from, $to]); return $st->fetchAll();
+}
+
 /** Per user: money collected. Returns user_id => [n, cash, online]. $stallId 0 = every stall. */
 function uc_collected(PDO $pdo, int $stallId, string $from, string $to, string $cat = ''): array {   // $cat: one category, '' = every category that is ON
     $st = $pdo->prepare('SELECT user_id, COUNT(*) n, SUM(cash_total) cash, SUM(online_amount) online FROM user_collections WHERE entry_date BETWEEN ? AND ?'
@@ -15,6 +25,7 @@ function uc_collected(PDO $pdo, int $stallId, string $from, string $to, string $
     $st->execute($stallId ? [$from, $to, $stallId] : [$from, $to]);
     $out = [];
     foreach ($st->fetchAll() as $r) $out[(int)$r['user_id']] = ['n' => (int)$r['n'], 'cash' => (float)$r['cash'], 'online' => (float)$r['online']];
+    foreach (self_sales($pdo, $from, $to, $stallId ? [$stallId] : [], cat_pick_sql('o.category', $cat)) as $r) { $i = (int)$r['user_id']; $out[$i] ??= ['n' => 0, 'cash' => 0.0, 'online' => 0.0]; $out[$i][$r['pm']] += (float)$r['s']; }
     return $out;
 }
 

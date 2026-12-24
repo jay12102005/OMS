@@ -1,0 +1,41 @@
+<?php
+// Super admin: Other setting. Self order ON / OFF + the stalls that may use it.
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/layout.php';
+require_once __DIR__ . '/../includes/settings_ui.php';
+require_once __DIR__ . '/../includes/self_order.php';
+$me = require_login(['super_admin']);
+$pdo = db(); $ready = app_settings_ready();
+$stalls = $pdo->query('SELECT id, name FROM stalls WHERE event_id = ' . ev() . " AND type = 'food' ORDER BY name")->fetchAll();
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify(); $a = (string)($_POST['action'] ?? '');
+    if (!$ready) flash(t('cset.err_sql'), 'error');
+    elseif ($a === 'self_on') { $on = (string)($_POST['on'] ?? '0') === '1'; setting_set('self_order_on', $on ? '1' : '0'); flash(t($on ? 'selfo.on_done' : 'selfo.off_done')); }   // the button sends the wanted state, so a double click does not switch it back
+    elseif ($a === 'self_stalls' && so_on()) {
+        $pick = array_values(array_intersect(array_map('intval', array_column($stalls, 'id')), array_map('intval', (array)($_POST['stalls'] ?? []))));
+        setting_set('self_order_stalls', implode(',', $pick)); flash(t('cset.saved'));
+    }
+    redirect('super/settings_other.php');
+}
+$on = so_on(); $sel = so_stalls();
+render_header(t('set.other'), 'settings');
+settings_tabs('other');
+?>
+<h1 class="page-title">🧩 <?= e(t('set.other')) ?></h1>
+<?php if (!$ready): ?><section class="card"><p class="empty"><?= e(t('cset.err_sql')) ?></p></section><?php else: ?>
+<section class="card">
+  <h2 class="gd-head"><span>🧾 <?= e(t('selfo.title')) ?></span>
+    <form method="post" class="gd-sw"><?= csrf_field() ?><input type="hidden" name="action" value="self_on"><input type="hidden" name="on" value="<?= $on ? '0' : '1' ?>"><button class="gd-btn <?= $on ? 'on' : 'off' ?>"><i></i><span><?= e(t($on ? 'gd.on' : 'gd.off')) ?></span></button></form></h2>
+  <p class="muted small"><?= e(t('selfo.set_note')) ?></p>
+  <?php if ($on): ?>
+  <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="self_stalls">
+    <div class="evc-t"><?= e(t('selfo.pick')) ?></div>
+    <div class="evc-row" style="padding-bottom:6px">
+    <?php foreach ($stalls as $s): ?><label class="gdr-cat"><input type="checkbox" name="stalls[]" value="<?= (int)$s['id'] ?>" <?= in_array((int)$s['id'], $sel, true) ? 'checked' : '' ?>> <?= e($s['name']) ?></label><?php endforeach; ?>
+    </div>
+    <button class="btn btn-primary"><?= e(t('common.save')) ?></button>
+  </form>
+  <?php endif; ?>
+</section>
+<?php endif; ?>
+<?php render_footer(); ?>

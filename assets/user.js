@@ -1,14 +1,14 @@
 /* User panel: items (live stock), cart, summary, order ID + QR, place order, print receipt */
 (() => {
   const {t, esc, money, weight, wtSep, toast, get, postSafe, newRid, qr, printReceipt} = OMS;
-  const API = PAGE.api, LOW = PAGE.low || 5;
+  const API = PAGE.api, LOW = PAGE.low || 5, QS = PAGE.qs || '', SK = PAGE.skey || '';   // QS / SK: only the Self order page (its date, its own cart)
   let ITEMS = PAGE.items, byId = {};
   const gv = OMS.giveInit('giveBox'); gv.set(PAGE.gives);   // Book: stock-only items the cashier may give with the order
   const index = () => { byId = {}; ITEMS.forEach(i => byId[i.id] = i); };
   index();
 
   let cart = {};
-  try { cart = JSON.parse(sessionStorage.getItem('oms_cart') || '{}'); } catch (e) {}
+  try { cart = JSON.parse(sessionStorage.getItem('oms_cart' + SK) || '{}'); } catch (e) {}
 
   // Book stall: combo GROUPS. Any N pieces of a group (one item N times or different items) = one combo at the group discount %; the pieces that do not fill a combo
   // are sold at the item's own discount. The cashier only picks the free coupon of each formed combo (group id -> [coupon id or 0, ...]).
@@ -51,7 +51,7 @@
   const piece = (i, g) => r2(i.price * (1 - g.disc / 100));   // one piece inside the combo g
   // free coupons: small cards above the items, one per coupon; a tap gives one (at most one per formed combo)
   let cc = {};
-  try { cc = JSON.parse(sessionStorage.getItem('oms_cc') || '{}'); } catch (e) {}
+  try { cc = JSON.parse(sessionStorage.getItem('oms_cc' + SK) || '{}'); } catch (e) {}
   const totalK = () => COMBOS.reduce((s, g) => s + (g.items.some(x => cart[x.item_id]) ? split(g).k : 0), 0);
   const ccSum = () => Object.values(cc).reduce((a, b) => a + b, 0);
   const fitCc = () => { const K = totalK(); let sum = 0; Object.keys(cc).forEach(id => { const n = COUPONS.some(p => p.id === +id) ? Math.min(cc[id], Math.max(0, K - sum)) : 0; if (n > 0) { cc[id] = n; sum += n; } else delete cc[id]; }); return K; };
@@ -66,16 +66,16 @@
   function renderCoupons() {
     if (!BOOK || !COMBOS.length) return;
     if (!cpBox) { cpBox = document.createElement('div'); cpBox.className = 'cp-cards'; placeBox(); try { matchMedia('(max-width:860px)').addEventListener('change', placeBox); } catch (x) {}
-      cpBox.addEventListener('click', e => { const b = e.target.closest('[data-cc]'); if (!b || b.disabled) return; const id = b.dataset.cc, d = +b.dataset.d; if (d > 0 && ccSum() >= fitCc()) return; cc[id] = Math.max(0, (cc[id] || 0) + d); if (!cc[id]) delete cc[id]; try { sessionStorage.setItem('oms_cc', JSON.stringify(cc)); } catch (x) {} render(); }); }
+      cpBox.addEventListener('click', e => { const b = e.target.closest('[data-cc]'); if (!b || b.disabled) return; const id = b.dataset.cc, d = +b.dataset.d; if (d > 0 && ccSum() >= fitCc()) return; cc[id] = Math.max(0, (cc[id] || 0) + d); if (!cc[id]) delete cc[id]; try { sessionStorage.setItem('oms_cc' + SK, JSON.stringify(cc)); } catch (x) {} render(); }); }
     const K = fitCc(), g = ccSum();
-    try { sessionStorage.setItem('oms_cc', JSON.stringify(cc)); } catch (x) {}
+    try { sessionStorage.setItem('oms_cc' + SK, JSON.stringify(cc)); } catch (x) {}
     if (!COUPONS.length) { cpBox.innerHTML = ''; return; }   // no free coupon set up: nothing to show
     cpBox.innerHTML = `<div class="cp-head">🎟 <b>${esc(t('js.cp_title'))}</b> <span class="badge ${K > g ? 'b-green' : 'b-blue'}">${esc(t('js.cp_given', {g, k: K}))}</span></div><div class="cp-row">`
       + COUPONS.map(p => { const n = cc[p.id] || 0; return `<div class="cp-card ${n ? 'on' : ''}"><button type="button" class="cp-add" data-cc="${p.id}" data-d="1" ${K > g ? '' : 'disabled'}><span class="cp-name">${esc(p.name)}</span>${n ? `<span class="cp-n">${n}</span>` : ''}</button>${n ? `<button type="button" class="cp-sub" data-cc="${p.id}" data-d="-1" aria-label="−">−</button>` : ''}</div>`; }).join('') + `</div>`;
   }
 
   let pack = {};   // item id -> true when the user ticked packaging
-  try { pack = JSON.parse(sessionStorage.getItem('oms_pack') || '{}'); } catch (e) {}
+  try { pack = JSON.parse(sessionStorage.getItem('oms_pack' + SK) || '{}'); } catch (e) {}
   let lastOrder = null, placing = false, lastStockJson = JSON.stringify([ITEMS, COMBOS, PAGE.gives || []]);
   const $ = id => document.getElementById(id);
   // the sticky summary starts right below the header (header height goes into a CSS variable)
@@ -84,7 +84,7 @@
   const el = {list: $('itemList'), lines: $('cartLines'), qty: $('tQty'), wt: $('tWeight'), amt: $('tAmount'),
               code: $('orderCode'), qr: $('qrBox'), place: $('btnPlace'), print: $('btnPrint'), placed: $('placedBox'), search: $('search')};
 
-  const save = () => { try { sessionStorage.setItem('oms_cart', JSON.stringify(cart)); sessionStorage.setItem('oms_pack', JSON.stringify(pack)); } catch (e) {} };
+  const save = () => { try { sessionStorage.setItem('oms_cart' + SK, JSON.stringify(cart)); sessionStorage.setItem('oms_pack' + SK, JSON.stringify(pack)); } catch (e) {} };
   const pk = i => (pack[i.id] && i.pack_charge > 0 ? i.pack_charge : 0);   // packing is added after the discount (never discounted)
   const unitPrice = i => (BOOK ? sp(i) : i.price) + pk(i);
 
@@ -220,7 +220,7 @@
   // Live refresh of stock/price (the count stays correct after other users' orders)
   async function refreshStock(announce = true) {
     try {
-      const r = await get(API + '?action=stock');
+      const r = await get(API + '?action=stock' + QS);
       const json = JSON.stringify([r.items, r.combos || [], r.gives || []]);
       if (json === lastStockJson) return;
       lastStockJson = json; gv.set(r.gives); ITEMS = r.items; COMBOS = prepCombos(r.combos); acache = null; index();
@@ -258,7 +258,7 @@
     try {
       const body = {payment, items: lines, combos, give: gv.build(), pack: Object.keys(pack).filter(k => cart[k])}, sig = JSON.stringify(body);
       if (!lastTry || lastTry.sig !== sig) lastTry = {sig, rid: newRid()};
-      const r = await postSafe(API + '?action=place', {...body, rid: lastTry.rid});
+      const r = await postSafe(API + '?action=place' + QS, {...body, rid: lastTry.rid});
       lastTry = null;
       lastOrder = r.order; setCode(lastOrder.code);   // the same code as on the printed coupon
       cart = {}; pack = {}; cc = {}; gv.clear(); save();
@@ -266,6 +266,7 @@
       el.placed.hidden = false;
       el.placed.innerHTML = t('js.placed', {code: esc(lastOrder.code), amount: money(lastOrder.total_amount), pay: t('pay.' + lastOrder.payment)});
       toast(t('js.placed_toast'), 'success');
+      document.dispatchEvent(new CustomEvent('oms:placed'));
       placing = false;
       await refreshStock(false);   // show the decreased stock immediately
       render();

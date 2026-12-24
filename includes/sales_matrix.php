@@ -225,7 +225,8 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
     $cash = round((float)$a->fetchColumn() + (float)$b->fetchColumn(), 2);
     if (!cash_role_on()) {   // Cash Collection OFF: no cash person -> compare the sales with the money the stall admin collected (Coupon Cashiers + direct collection)
         $uq = $pdo->prepare("SELECT COALESCE(SUM(cash_total + online_amount), 0) FROM user_collections WHERE $w" . ($cat === '' ? '' : ' AND user_id IN (SELECT id FROM users WHERE 1 = 1' . cat_exact_sql('category', $cat) . ')')); $uq->execute($p);
-        $cash = round((float)$uq->fetchColumn(), 2);
+        require_once __DIR__ . '/user_collect.php';
+        $cash = round((float)$uq->fetchColumn() + array_sum(array_map(fn($r) => (float)$r['s'], self_sales($pdo, $from, $to, $stallIds, $cat === '' ? '' : cat_exact_sql('o.category', $cat)))), 2);
         if (function_exists('direct_ready') && direct_ready()) { $dq = $pdo->prepare("SELECT COALESCE(SUM(cash_amount + online_amount), 0) FROM direct_collections WHERE $w" . ($cat === '' ? '' : cat_exact_sql('category', $cat))); $dq->execute($p); $cash = round($cash + (float)$dq->fetchColumn(), 2); }
     }
 

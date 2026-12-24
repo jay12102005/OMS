@@ -105,6 +105,10 @@ $coll = uc_collected($pdo, $sid, $date, $date); $ord = uc_orders($pdo, $sid, $da
 $sum = ['oc' => 0.0, 'oo' => 0.0, 'cc' => 0.0, 'co' => 0.0];
 foreach ($users as $u) { $i = (int)$u['id']; $sum['oc'] += $ord[$i]['cash'] ?? 0; $sum['oo'] += $ord[$i]['online'] ?? 0; $sum['cc'] += $coll[$i]['cash'] ?? 0; $sum['co'] += $coll[$i]['online'] ?? 0; }
 
+// self orders of the stall admin (Settings > Other setting): the money is with him already = collected
+$selfRows = []; foreach (self_sales($pdo, $date, $date, [$sid], cat_pick_sql('o.category', '', $sid)) as $r) $selfRows[(int)$r['user_id']][$r['pm']] = ($selfRows[(int)$r['user_id']][$r['pm']] ?? 0) + (float)$r['s'];
+foreach ($selfRows as $r) { $sum['oc'] += $r['cash'] ?? 0; $sum['cc'] += $r['cash'] ?? 0; $sum['oo'] += $r['online'] ?? 0; $sum['co'] += $r['online'] ?? 0; }
+
 // ---- selected user: every collection of the date ----
 $rows = [];
 if ($uid) { $q = $pdo->prepare('SELECT * FROM user_collections WHERE stall_id = ? AND user_id = ? AND entry_date = ? ORDER BY id'); $q->execute([$sid, $uid, $date]); $rows = $q->fetchAll(); }
@@ -236,6 +240,11 @@ render_stall_bar($me, $stall, 'usercash');
         <td data-label="<?= e(t('uc.difference')) ?>"><?= uc_diff_badge($c - $o) ?></td>
         <td class="actions"><a class="btn btn-ghost btn-sm" href="<?= e(url('stall/user_cash.php?' . http_build_query(array_filter(['stall' => $me['role'] === 'super_admin' ? $sid : '', 'user' => $i, 'date' => $date !== $today ? $date : ''])))) ?>"><?= e(t('uc.collect')) ?></a></td></tr>
     <?php endforeach; ?>
+    <?php if ($selfRows): $selfT = array_sum(array_map('array_sum', $selfRows)); ?>
+      <tr><td data-label="<?= e(t('th.username')) ?>"><b>🧾 <?= e(t('selfo.cash_row')) ?></b> <span class="muted small"><?= e(t('selfo.cash_note')) ?></span></td>
+        <td data-label="<?= e(t('uc.orders_amt')) ?>" class="num"><?= e(money($selfT)) ?></td><td data-label="<?= e(t('uc.collected')) ?>" class="num"><?= e(money($selfT)) ?></td>
+        <td data-label="<?= e(t('uc.difference')) ?>"><?= uc_diff_badge(0.0) ?></td><td></td></tr>
+    <?php endif; ?>
     </tbody>
     <tfoot><tr class="grand-row"><td><b><?= e(t('common.total')) ?></b></td><td class="num"><b><?= e(money($sum['oc'] + $sum['oo'])) ?></b></td><td class="num"><b><?= e(money($sum['cc'] + $sum['co'])) ?></b></td><td><?= uc_diff_badge($sum['cc'] + $sum['co'] - $sum['oc'] - $sum['oo']) ?></td><td></td></tr></tfoot>
   </table>

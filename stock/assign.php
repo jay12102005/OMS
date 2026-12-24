@@ -3,16 +3,19 @@
 // STOCK-ONLY items are listed too (every stall that carries their category) and can be assigned any number of times.
 // One first assign per (sold) item: items that are carried forward only once (their stock stays on the stall from day to day),
 // items that are not carried forward once every day (their stall stock starts from 0 each day).
+// DATE (only when Settings > Other setting > Self order is ON): an earlier date can be picked for a stall that has the Self order page; it gets the stock of that date, which the stall admin sells there. No date = today, as always.
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/layout.php';
+require_once __DIR__ . '/../includes/self_order.php';
 $me = require_login(['stock']);
 $pdo = db();
-$today = business_date();
+$now = business_date(); $today = so_on() ? (so_date($_GET['date'] ?? $_POST['date'] ?? '') ?: $now) : $now;   // the date of the assign
 $ready = carry_ready();
 $stalls = $pdo->query("SELECT id, name, type FROM stalls WHERE event_id = " . ev() . " AND type = 'food' ORDER BY name")->fetchAll();
 if (!$stalls) $stalls = $pdo->query("SELECT id, name, type FROM stalls WHERE event_id = " . ev() . " ORDER BY name")->fetchAll();
 $sid = (int)($_GET['stall'] ?? $_POST['stall'] ?? 0);
 $stall = null; foreach ($stalls as $s) if ((int)$s['id'] === $sid) $stall = $s;
+$noOld = $today < $now && $stall && !so_ok($sid);   // an earlier date is only for the stalls that can sell on it
 
 /** SQL: the item is on the menu of its category today (no menu today = no first assign for that category) */
 function fa_in_menu(string $today): string {
@@ -48,11 +51,13 @@ function fa_items(PDO $pdo, int $sid, string $today): array {
         $a->execute((int)$i['carry_forward'] ? [$sid, $i['id']] : [$sid, $i['id'], $today]); $r = $a->fetch();
         $i['done'] = (int)$r['n'] > 0; $i['done_qty'] = (int)$r['q'];
     } unset($i);
+    if ($today < business_date()) { $ds = so_day_stock($pdo, $sid, array_column($items, 'id'), $today); foreach ($items as &$i) if (empty($i['multi'])) $i['stall_stock'] = $ds[(int)$i['id']] ?? 0; unset($i); }   // the stall stock of that date
     return $items;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $stall) {
     csrf_verify();
+    if ($noOld || (isset($_POST['date']) && $_POST['date'] !== $today)) { flash(t($noOld ? 'fa.err_old' : 'selfo.err_date'), 'error'); redirect('stock/assign.php?stall=' . $sid); }   // never put it on another date than the one that was on the screen
     $items = array_column(fa_items($pdo, $sid, $today), null, 'id');
     $kids = stock_children(array_keys(array_filter($items, fn($x) => !empty($x['multi']))));
     $lines = []; $forMap = [];
@@ -94,7 +99,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $stall) {
                 if (!empty($items[$id]['multi'])) $dup = false;   // stock-only item: any number of times
                 elseif ((int)$items[$id]['carry_forward']) { $chk->execute([$sid, $id]); $dup = (int)$chk->fetchColumn() > 0; } else { $chkD->execute([$sid, $id, $today]); $dup = (int)$chkD->fetchColumn() > 0; }
                 if ($dup) throw new RuntimeException(t('fa.err_done', ['name' => $items[$id]['name']]));
-                $give->execute([$id, $sid, $q]);
+                // an earlier date: an item that starts from 0 every day does not get into TODAY's stall stock (only a stock row, so it can be sold on that date)
+                $give->execute([$id, $sid, $today < $now && empty($items[$id]['multi']) && !(int)$items[$id]['carry_forward'] ? 0 : $q]);
                 $log->execute([$sid, $id, $today, $q, $me['id']]); $aid = (int)$pdo->lastInsertId();
                 if ($logF && !empty($forMap[$id])) foreach ($forMap[$id] as $kid => $fx) $logF->execute([$aid, $kid, $fx[0], $fx[1]]);
                 if (!empty($forMap[$id])) pool_add($pdo, $sid, (int)$id, array_map(fn($fx) => $fx[1], $forMap[$id]));
@@ -104,10 +110,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $stall) {
         } catch (RuntimeException $e) { $pdo->rollBack(); flash($e->getMessage(), 'error');
         } catch (Throwable $e) { $pdo->rollBack(); error_log('[OMS first assign] ' . $e->getMessage()); flash(t('api.server'), 'error'); }
     }
-    redirect('stock/assign.php?stall=' . $sid);
+    redirect('stock/assign.php?stall=' . $sid . ($today < $now ? '&date=' . $today : ''));
 }
 
-$items = ($ready && $stall) ? fa_items($pdo, $sid, $today) : [];
+$items = ($ready && $stall && !$noOld) ? fa_items($pdo, $sid, $today) : [];
 $kids = (saf_ready() && $items) ? stock_children(array_column(array_filter($items, fn($x) => !empty($x['multi'])), 'id')) : [];
 render_header(t('nav.first_assign'), 'stockfa');
 ?>
@@ -115,6 +121,7 @@ render_header(t('nav.first_assign'), 'stockfa');
 <?php if (!$ready): ?><section class="card"><p class="empty"><?= e(t('fa.need_sql')) ?></p></section>
 <?php else: ?>
 <form method="get" class="card filters">
+  <?php if (so_on()): ?><label class="field"><span><?= e(t('selfo.date')) ?></span><input type="date" name="date" value="<?= e($today) ?>" max="<?= e($now) ?>" onchange="if (this.value) this.form.submit()"></label><?php endif; ?>
   <label class="field grow"><span><?= e(t('common.stall')) ?></span>
     <select name="stall" onchange="this.form.submit()"><option value="">— <?= e(t('common.stall')) ?> —</option><?php foreach ($stalls as $s): ?><option value="<?= (int)$s['id'] ?>" <?= $stall && (int)$s['id'] === (int)$stall['id'] ? 'selected' : '' ?>><?= e($s['name']) ?></option><?php endforeach; ?></select></label>
   <noscript><div class="field-actions"><button class="btn btn-primary"><?= e(t('common.apply')) ?></button></div></noscript>
@@ -123,9 +130,10 @@ render_header(t('nav.first_assign'), 'stockfa');
 <section class="card">
   <h2><?= e($stall['name']) ?></h2>
   <p class="muted small"><?= e(t('fa.note')) ?></p>
-  <?php if (!$items): ?><p class="empty"><?= e(t('fa.no_items')) ?></p><?php else: ?>
+  <?php if ($today < $now && !$noOld): ?><div class="alert alert-error">📅 <?= e(t('fa.old_note', ['date' => fmt_date(strtotime($today))])) ?></div><?php endif; ?>
+  <?php if ($noOld): ?><p class="empty"><?= e(t('fa.err_old')) ?></p><?php elseif (!$items): ?><p class="empty"><?= e(t('fa.no_items')) ?></p><?php else: ?>
   <form method="post">
-    <?= csrf_field() ?><input type="hidden" name="stall" value="<?= $sid ?>">
+    <?= csrf_field() ?><input type="hidden" name="stall" value="<?= $sid ?>"><?php if (so_on()): ?><input type="hidden" name="date" value="<?= e($today) ?>"><?php endif; ?>
     <?php foreach (stall_cats($sid) as $c): $ci = array_values(array_filter($items, fn($x) => $x['category'] === $c)); if (!$ci) continue; $pend = count(array_filter($ci, fn($x) => !$x['done'])); ?>
     <details class="so-cat card-lite" <?= $pend ? 'open' : '' ?>>
       <summary class="sub-title"><span><?= cat_icon($c) ?> <?= e(cat_name($c)) ?> <span class="muted">(<?= count($ci) ?>)</span></span> <span class="badge <?= $pend ? 'b-amber' : 'b-green' ?>"><?= $pend ? e(t('fa.pending', ['n' => $pend])) : '✓' ?></span></summary>

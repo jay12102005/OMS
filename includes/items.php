@@ -1,10 +1,12 @@
 <?php
+/** The day whose menu is sold: always the current business day, except on the Self order page (it sets the date the stall admin picked) */
+function sale_day(?string $set = null): string { static $d = null; if ($set !== null) $d = $set; return $d ?? business_date(); }
 /** Id of the menu of the current business day (the day starts at 2 AM), 0 = no menu => nothing is shown / sold in that category. Safe if the menus table does not exist yet. */
 function today_menu_id(string $cat = 'nasta', int $stall = -1): int {
     static $cache = [];
     if ($stall < 0) $stall = menu_ctx_stall();   // the stall in question: a stall that made its OWN menu for the day uses it, every other stall the Super Admin's menu
     if (!menu_stall_ready()) $stall = 0;
-    $d = business_date(); $k = ev() . '|' . $cat . '|' . $d . '|' . $stall;   // the menu of the current event and category
+    $d = sale_day(); $k = ev() . '|' . $cat . '|' . $d . '|' . $stall;   // the menu of the current event and category
     if (!isset($cache[$k])) {
         try {
             if (menu_stall_ready()) { $st = db()->prepare('SELECT id FROM menus WHERE event_id = ? AND category = ? AND menu_date = ? AND stall_id IN (0, ?) ORDER BY stall_id DESC LIMIT 1'); $st->execute([ev(), $cat, $d, $stall]); }
@@ -34,10 +36,10 @@ function stall_sale_items_sql(string $extra = '', string $cat = 'nasta', bool $r
     return 'SELECT i.id, i.name, i.category, i.price, i.weight, i.pack_charge, ' . (disc_ready() ? 'i.discount_pct' : '0') . ' AS discount_pct,
             (SELECT mi.sort_order FROM menu_items mi WHERE mi.menu_id = ' . $tm . ' AND mi.item_id = i.id) AS mpos,
             ' . (menu_counter_ready() ? '(SELECT GROUP_CONCAT(DISTINCT es.counter ORDER BY es.counter) FROM menus em JOIN menu_item_sellers es ON es.menu_id = em.id JOIN users cu ON cu.id = es.seller_id AND cu.stall_id = si.stall_id AND cu.is_active = 1
-                WHERE em.event_id = ' . (int)ev() . ' AND em.menu_date = \'' . business_date() . '\' AND es.item_id = i.id AND es.counter IS NOT NULL)' : 'NULL') . ' AS counters,
+                WHERE em.event_id = ' . (int)ev() . ' AND em.menu_date = \'' . sale_day() . '\' AND es.item_id = i.id AND es.counter IS NOT NULL)' : 'NULL') . ' AS counters,
             ' . ($reserve ? 'GREATEST(si.stock - COALESCE((SELECT SUM(oi.qty - oi.delivered_qty) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.item_id = i.id AND o.stall_id = si.stall_id AND ' . (function_exists('order_items_has_is_open') && order_items_has_is_open() ? 'oi.is_open = 1' : 'oi.delivered_qty < oi.qty') . held_sql('o') . '), 0), 0)' : 'si.stock') . ' AS stock, ' . ($reserve ? 'si.stock AS stall_stock, COALESCE((SELECT SUM(oi.qty - oi.delivered_qty) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.item_id = i.id AND o.stall_id = si.stall_id AND ' . (function_exists('order_items_has_is_open') && order_items_has_is_open() ? 'oi.is_open = 1' : 'oi.delivered_qty < oi.qty') . held_sql('o') . '), 0) AS unsold, ' : '') . stopped_sql() . ' AS stopped
             FROM items i JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
-            WHERE i.event_id = ' . (int)ev() . ' AND i.category = \'' . $cat . '\' AND i.is_active = 1 AND i.stock_only = 0 AND EXISTS (SELECT 1 FROM users u WHERE u.role = \'seller\' AND u.category = i.category AND u.stall_id = si.stall_id AND u.is_active = 1 AND ' . eff_seller_sql('i.id', "'" . business_date() . "'", 'u.id') . ')
+            WHERE i.event_id = ' . (int)ev() . ' AND i.category = \'' . $cat . '\' AND i.is_active = 1 AND i.stock_only = 0 AND EXISTS (SELECT 1 FROM users u WHERE u.role = \'seller\' AND u.category = i.category AND u.stall_id = si.stall_id AND u.is_active = 1 AND ' . eff_seller_sql('i.id', "'" . sale_day() . "'", 'u.id') . ')
             AND (' . $tm . ' > 0 AND EXISTS (SELECT 1 FROM menu_items mi2 WHERE mi2.menu_id = ' . $tm . ' AND mi2.item_id = i.id))' . $extra;   // no menu today = nothing is sold
 }
 

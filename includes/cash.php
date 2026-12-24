@@ -731,7 +731,7 @@ function today_combos(string $cat): array {
     if (!combo_limit_ready()) return $cs;
     // pieces of each limited item already sold INSIDE this combo: left = limit - sold.
     // The limit is for the WHOLE menu (a date-range menu = all its days together), not per day. Orders of all stalls / cashiers of the event count.
-    $H = (int)DAY_ROLLOVER_HOUR; $d1 = $d2 = business_date();
+    $H = (int)DAY_ROLLOVER_HOUR; $d1 = $d2 = sale_day();
     if (menu_range_ready()) {
         $g = db()->prepare('SELECT range_id FROM menus WHERE id = ?'); $g->execute([$m]); $rid = (int)$g->fetchColumn();
         if ($rid > 0) { $g = db()->prepare('SELECT MIN(menu_date), MAX(menu_date) FROM menus WHERE range_id = ? AND event_id = ? AND category = ?'); $g->execute([$rid, ev(), $cat]); $row = $g->fetch(PDO::FETCH_NUM); if ($row && $row[0]) { $d1 = $row[0]; $d2 = $row[1]; } }

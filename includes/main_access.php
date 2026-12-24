@@ -13,7 +13,7 @@ const MAIN_PAGE_PERM = [
     'super/index.php' => 'dash', 'super/stalls.php' => 'stalls', 'stall/items.php' => 'items', 'super/stock_items.php' => 'stockitems', 'super/damage.php' => 'dmg', 'super/direct_approvals.php' => 'dcr', 'super/bhet.php' => 'bhet', 'super/gbhet.php' => 'bhet', 'super/users.php' => 'users',
     'stall/orders.php' => 'orders', 'stall/export.php' => 'orders', 'stall/matrix_export.php' => 'orders', 'cash/report.php' => 'cashrep', 'super/tally.php' => 'tally', 'super/fund_report.php' => 'fundrep', 'super/prediction_report.php' => 'predrep', 'super/pl_report.php' => 'plrep', 'super/pl_export.php' => 'plrep',
     'super/settings.php' => 'settings', 'super/settings_password.php' => 'settings', 'super/settings_cats.php' => 'settings', 'super/settings_menu.php' => 'settings',
-    'super/settings_multi.php' => 'settings', 'super/settings_gdr.php' => 'settings', 'super/gdr_report.php' => 'gdrrep', 'super/settings_coupon.php' => 'settings', 'super/settings_cash.php' => 'settings',
+    'super/settings_multi.php' => 'settings', 'super/settings_gdr.php' => 'settings', 'super/settings_other.php' => 'settings', 'super/gdr_report.php' => 'gdrrep', 'super/settings_coupon.php' => 'settings', 'super/settings_cash.php' => 'settings',
     'stall/stock.php' => 'stock', 'stall/stock_return.php' => 'stock', 'stall/user_cash.php' => 'usercash', 'stall/direct.php' => 'usercash', 'stall/users.php' => 'stallusers',
 ];
 /** first page of a super admin menu that a staff member may open (the page he lands on after opening an event) */
