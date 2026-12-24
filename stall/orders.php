@@ -20,14 +20,16 @@ $stall = stall_ctx($me, true);
 $pdo = db();
 [$mFrom, $mTo] = matrix_dates($_GET);
 $mIds = $allMode ? array_map('intval', $pdo->query("SELECT id FROM stalls WHERE event_id = " . ev() . " AND type = 'food' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN)) : [(int)$stall['id']];
-$mCat = matrix_cat($_GET);   // '' = every category that is ON
-$rawCat = cat_valid((string)($_GET['cat'] ?? '')) ? (string)$_GET['cat'] : '';
 $offHere = array_values(array_filter(cat_all(), function ($c) use ($mIds) { foreach ($mIds as $x) if (stall_cat_ok($x, $c) && !stall_cat_cash_on($x, $c)) return true; return false; }));   // categories that are OFF (direct collection) in the stall(s) of this report
 $onNames = implode(', ', array_map('cat_name', $allMode ? cash_cats_on() : stall_cats_on((int)$stall['id'])));
-$dView = $rawCat !== '' && in_array($rawCat, $offHere, true) && !($allMode ? cat_is_on($rawCat) : cat_is_on($rawCat, (int)$stall['id']));   // a direct-collection category (OFF) is picked: no items, only the totals
+$chipCats = $allMode ? cat_all() : array_values(array_unique(array_merge(stall_cats_seen((int)$stall['id']), array_intersect($offHere, stall_cats((int)$stall['id'])))));   // the category chips of this page
+$rawCats = matrix_cats_raw($_GET); if (count($rawCats) > 1 && !array_diff($chipCats, $rawCats)) $rawCats = [];   // every chip is picked = "All"
+$rawCat = implode(',', $rawCats); $mCat = matrix_cat(['cat' => $rawCat]);   // one or several categories ('nasta,ice'); '' = every category that is ON
+$dPick = array_values(array_filter($rawCats, fn($c) => in_array($c, $offHere, true) && !($allMode ? cat_is_on($c) : cat_is_on($c, (int)$stall['id']))));   // the picked categories that are direct collection
+$dView = $rawCats && count($dPick) === count($rawCats);   // only direct-collection category (OFF) picked: no items, only the totals
 if (!$allMode && $rawCat === '' && direct_only((int)$stall['id'])) $dView = true;   // every category of this stall is direct: nothing to list
-$dCat = $dView ? $rawCat : '';
-$dRows = ($offHere && ($dView || $rawCat === '')) ? direct_summary($pdo, $mIds, $mFrom, $mTo, $dCat) : [];   // All view: the direct categories are added under the sales sheet
+$dCat = implode(',', $dPick);
+$dRows = ($offHere && ($dView || $dPick || $rawCat === '')) ? direct_summary($pdo, $mIds, $mFrom, $mTo, $dCat) : [];   // All view: the direct categories are added under the sales sheet
 $itemOpts = item_options($pdo, $rawCat);
 $itemSel = item_pick($pdo, $_GET['item'] ?? ''); $srcSel = matrix_src($_GET); $ctSel = matrix_ctype($_GET);
 $viewSel = matrix_view($_GET);
@@ -40,8 +42,7 @@ if ($allMode) {   // all stalls: the sales sheet only (the detailed tables below
     ?>
 <div class="page-head"><h1 class="page-title"><?= e(t('rep.heading')) ?></h1>
   <?= export_bar([[t('exp.excel_s'), $mxUrl('xlsx')], [t('exp.pdf_s'), $mxUrl('pdf'), true]]) ?></div>
-<?= cat_chips(cat_all(), $rawCat, true, http_build_query(array_filter(['stall' => 'all', 'date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '']))) ?>
-<?= matrix_view_chips($viewSel, http_build_query(array_filter(['stall' => 'all', 'cat' => $rawCat, 'date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '', 'item' => $_GET['item'] ?? ''], fn($v) => $v !== ''))) ?>
+<?= matrix_chips($chipCats, $rawCat, $viewSel, ['stall' => 'all', 'date' => (string)($_GET['date'] ?? ''), 'from' => (string)($_GET['from'] ?? ''), 'to' => (string)($_GET['to'] ?? '')], (string)($itemSel['id'] ?? '')) ?>
 <?php if (!empty($matrix['combined'])): ?><div class="alert alert-info cat-note">ℹ️ <?= e(t('rep.combined_note', ['cats' => $matrix['combined']])) ?></div><?php endif; ?>
 <form method="get" class="card filters">
   <input type="hidden" name="stall" value="all"><input type="hidden" name="cat" value="<?= e($rawCat) ?>"><input type="hidden" name="view" value="<?= e($viewSel) ?>">
@@ -54,7 +55,7 @@ if ($allMode) {   // all stalls: the sales sheet only (the detailed tables below
 <?php if ($dView): render_direct_summary($dRows, matrix_period($matrix)); else: ?>
 <section class="card">
   <div class="st-head"><h2><?= e(t('mx.title')) ?> <span class="muted small">· <?= e(matrix_period($matrix)) ?></span></h2></div>
-  <?php if ($viewSel === 'unsold' || $viewSel === 'susp') render_flow_view($pdo, $matrix, $mIds, $viewSel, (int)($itemSel['id'] ?? 0)); else render_sales_matrix($matrix, $viewSel === 'sold'); ?>
+  <?php render_matrix_views($pdo, $matrix, $mIds, $viewSel, (int)($itemSel['id'] ?? 0)); ?>
 </section>
 <?php if ($dRows) render_direct_summary($dRows, matrix_period($matrix)); ?>
 <?php render_free_coupons(free_coupon_report($pdo, $mIds, $mFrom, $mTo)); ?>
@@ -91,8 +92,7 @@ render_stall_bar($me, $stall, 'orders', true, false);
 ?>
 <div class="page-head"><h1 class="page-title"><?= e(t('rep.heading')) ?></h1>
   <?= export_bar(array_merge([[t('exp.excel_s'), $mxUrl('xlsx')], [t('exp.pdf_s'), $mxUrl('pdf'), true]], cash_role_on() ? [[t('exp.cash_excel'), $cashXlsx]] : [])) ?></div>
-<?= cat_chips(array_values(array_unique(array_merge(stall_cats_seen($sid), array_intersect($offHere, stall_cats($sid))))), $rawCat, true, http_build_query(array_filter(['stall' => $me['role'] === 'super_admin' ? $sid : '', 'date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '']))) ?>
-<?= matrix_view_chips($viewSel, http_build_query(array_filter(['stall' => $me['role'] === 'super_admin' ? $sid : '', 'cat' => $rawCat, 'date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '', 'item' => $_GET['item'] ?? ''], fn($v) => $v !== ''))) ?>
+<?= matrix_chips($chipCats, $rawCat, $viewSel, ['stall' => $me['role'] === 'super_admin' ? (string)$sid : '', 'date' => (string)($_GET['date'] ?? ''), 'from' => (string)($_GET['from'] ?? ''), 'to' => (string)($_GET['to'] ?? '')], (string)($itemSel['id'] ?? '')) ?>
 <?php if (!empty($matrix['combined'])): ?><div class="alert alert-info cat-note">ℹ️ <?= e(t('rep.combined_note', ['cats' => $matrix['combined']])) ?></div><?php endif; ?>
 <form method="get" class="card filters">
   <input type="hidden" name="stall" value="<?= $sid ?>"><input type="hidden" name="cat" value="<?= e($rawCat) ?>"><input type="hidden" name="view" value="<?= e($viewSel) ?>">
@@ -108,7 +108,7 @@ render_stall_bar($me, $stall, 'orders', true, false);
 <?php if ($dView): render_direct_summary($dRows, matrix_period($matrix)); else: ?>
 <section class="card">
   <div class="st-head"><h2><?= e(t('mx.title')) ?> <span class="muted small">· <?= e(matrix_period($matrix)) ?></span></h2></div>
-  <?php if ($viewSel === 'unsold' || $viewSel === 'susp') render_flow_view($pdo, $matrix, $mIds, $viewSel, (int)($itemSel['id'] ?? 0)); else render_sales_matrix($matrix, $viewSel === 'sold'); ?>
+  <?php render_matrix_views($pdo, $matrix, $mIds, $viewSel, (int)($itemSel['id'] ?? 0)); ?>
 </section>
 <?php if ($dRows) render_direct_summary($dRows, matrix_period($matrix)); ?>
 <?php render_free_coupons(free_coupon_report($pdo, $mIds, $mFrom, $mTo)); ?>

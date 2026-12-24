@@ -452,12 +452,13 @@ function cat_pick_sql(string $col, string $sel, int $sid = 0, array $sids = []):
     return $in ? " AND $col IN ('" . implode("','", $in) . "')" : ' AND 1 = 0';
 }
 /** like cat_pick_sql, but ONE category only - a category that is part of a group is NOT widened to the whole group (the sales report shows every category on its own) */
-function cat_exact_sql(string $col, string $sel): string { return $sel !== '' ? " AND $col IN ('" . str_replace("'", '', $sel) . "')" : cat_pick_sql($col, ''); }
+function cat_exact_sql(string $col, string $sel): string { return $sel !== '' ? " AND $col IN ('" . str_replace(',', "','", str_replace("'", '', $sel)) . "')" : cat_pick_sql($col, ''); }   // $sel may be several categories: 'nasta,ice'
 /** the names of the group a category belongs to in any of these stalls ('' when it is not grouped) - cash is collected together there */
 function cat_group_label(string $cat, array $stallIds): string {
     if ($cat === '') return '';
-    foreach ($stallIds as $s) foreach (cat_groups((int)$s) as $g) if (in_array($cat, $g, true)) return implode(' + ', array_map('cat_name', $g));
-    return '';
+    $sel = explode(',', $cat); $out = [];   // several categories ('nasta,ice'): a group that is picked completely needs no note, its cash is known
+    foreach ($stallIds as $s) foreach (cat_groups((int)$s) as $g) if (array_intersect($g, $sel) && array_diff($g, $sel)) $out[implode(' + ', array_map('cat_name', $g))] = 1;
+    return implode(', ', array_slice(array_keys($out), 0, count($sel)));
 }
 /** Chips: [All] [Garam] [Namkeen] [Ice]. $cats = the categories offered; $base = page URL (without ?cat) */
 /** a stall's list of categories with its Scan & Delivery group shown as ONE entry */

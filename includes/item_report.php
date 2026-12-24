@@ -1,7 +1,7 @@
 <?php
 /** Item filter of the stall report (super admin / stall admin): for ONE item, per stall - stock given from the godown (first assign + dispatched stock orders) and the sale (delivered qty + amount) in the period. */
 function item_options(PDO $pdo, string $cat = ''): array {
-    $c = $cat !== '' ? ' AND category = ' . $pdo->quote($cat) : '';
+    $c = $cat !== '' ? ' AND category IN (' . implode(',', array_map([$pdo, 'quote'], explode(',', $cat))) . ')' : '';
     return $pdo->query('SELECT id, name, category FROM items WHERE event_id = ' . ev() . ' AND is_active = 1' . $c . ' ORDER BY name')->fetchAll();
 }
 function item_pick(PDO $pdo, $raw): ?array {

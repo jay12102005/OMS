@@ -31,20 +31,58 @@ function matrix_mode(array $g): string {
 
 /** $stallIds: stalls shown as columns (food stalls only) */
 /** The category chosen in the filter: ?cat=garam|namkeen|ice. Only an ON category counts; '' = every ON category. */
-function matrix_cat(array $g): string { $c = (string)($g['cat'] ?? ''); return cat_is_on($c) ? $c : ''; }
+function matrix_cat(array $g): string { return implode(',', array_filter(matrix_cats_raw($g), 'cat_is_on')); }
+/** every valid category of ?cat= (one or several: cat=nasta,ice), ON or OFF, in display order */
+function matrix_cats_raw(array $g): array { $c = $g['cat'] ?? ''; return is_string($c) && $c !== '' ? array_values(array_intersect(cat_all(), explode(',', $c))) : []; }
 
 /** $cat: one category ('' = every category that is ON) */
 /** the Item filter and the "Show" filter of the report: item id (0 = all items) and source 'orders' (sale from orders) | 'godown' (stock given from the godown: first assign + dispatched stock orders) */
 function matrix_item(array $g): int { return max(0, (int)($g['item'] ?? 0)); }
 /** Satsang Sahitya Store (Book) only: 'all' = every sale, 'split' = every sale + two columns (in combo / without combo) between the stalls and the total, 'combo' = only the pieces sold inside a combo, 'nocombo' = only the pieces sold outside a combo */
 function matrix_ctype(array $g): string { $c = (string)($g['ctype'] ?? ''); return (in_array($c, ['combo', 'nocombo', 'split'], true) && function_exists('is_book') && is_book()) ? $c : 'all'; }
-/** report view under the category chips: '' = everything, 'sold' = only what was sold, 'unsold' / 'susp' = the open packets as an item list */
-function matrix_view(array $g): string { $v = (string)($g['view'] ?? ''); return ($v === 'sold' || (seller_role_on() && $v === 'unsold') || ($v === 'susp' && suspect_on())) ? $v : ''; }
-function matrix_view_chips(string $sel, string $extra): string {
-    $o = ['' => 'view.all', 'sold' => 'view.sold'] + (seller_role_on() ? ['unsold' => 'view.unsold'] : []) + (suspect_on() ? ['susp' => 'view.susp'] : []);
-    $h = '<nav class="cat-tabs view-tabs">';
-    foreach ($o as $k => $l) $h .= '<a href="?' . e($extra) . ($extra !== '' ? '&' : '') . 'view=' . $k . '" class="' . ($sel === $k ? 'on' : '') . '">' . e(t($l)) . '</a>';
-    return $h . '</nav>';
+/** report views under the category chips: '' = everything, or one / several of 'sold' (only what was sold), 'unsold', 'susp' (the open packets as an item list), e.g. 'sold,unsold' */
+function matrix_views(): array { return ['sold' => 'view.sold'] + (seller_role_on() ? ['unsold' => 'view.unsold'] : []) + (suspect_on() ? ['susp' => 'view.susp'] : []); }
+function matrix_view(array $g): string { $v = $g['view'] ?? ''; return is_string($v) ? implode(',', array_intersect(array_keys(matrix_views()), explode(',', $v))) : ''; }
+/** The two chip rows of the report: several chips of a row can be ON together; "All" clears its row. $keep = the parameters that stay in the address, $item = the picked item (dropped when the categories change).
+ *  The page opens once, a moment after the last click; without JavaScript every chip is a normal link that switches only itself. */
+function matrix_chips(array $cats, string $cat, string $view, array $keep, string $item = ''): string {
+    $row = function (string $p, array $opts, string $sel, string $all) use ($cat, $view, $keep, $item): string {
+        $on = $sel === '' ? [] : explode(',', $sel);
+        $link = function (array $s) use ($p, $cat, $view, $keep, $item) { $q = [$p => implode(',', $s)] + ['cat' => $cat, 'view' => $view] + $keep + ($p === 'view' ? ['item' => $item] : []); return '?' . http_build_query(array_filter($q, fn($v) => $v !== '')); };
+        $h = '<nav class="cat-tabs mchips" data-p="' . $p . '"><a data-k="" href="' . e($link([])) . '" class="' . ($on ? '' : 'on') . '">' . e($all) . '</a>';
+        foreach ($opts as $k => [$label, $off]) { $k = (string)$k; $is = in_array($k, $on, true); $h .= '<a data-k="' . e($k) . '" href="' . e($link($is ? array_diff($on, [$k]) : array_merge($on, [$k]))) . '" class="' . ($is ? 'on' : '') . $off . '">' . $label . '</a>'; }
+        return $h . '</nav>';
+    };
+    $co = []; foreach ($cats as $c) $co[$c] = [cat_icon($c) . ' ' . e(cat_name($c)), cat_is_on($c) ? '' : ' off'];
+    $vo = array_map(fn($l) => [e(t($l)), ''], matrix_views());
+    $base = json_encode(['keep' => array_filter($keep, fn($v) => $v !== ''), 'item' => $item], JSON_HEX_TAG | JSON_HEX_AMP);
+    return $row('cat', $co, $cat, t('cat.all')) . $row('view', $vo, $view, t('view.all')) . '<script>(function () {
+  var B = ' . $base . ', R = document.querySelectorAll(".mchips"), T, catChanged = false;
+  function on(n) { return [].slice.call(n.querySelectorAll("a.on")).map(function (a) { return a.dataset.k; }).filter(Boolean); }
+  R.forEach(function (n) { n.addEventListener("click", function (ev) {
+    var a = ev.target.closest("a"); if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    ev.preventDefault();
+    if (a.dataset.k === "") n.querySelectorAll("a.on").forEach(function (x) { x.classList.remove("on"); }); else a.classList.toggle("on");
+    n.querySelector("a").classList.toggle("on", on(n).length === 0);
+    if (n.dataset.p === "cat") catChanged = true;
+    clearTimeout(T); T = setTimeout(function () {
+      var q = new URLSearchParams(B.keep);
+      R.forEach(function (r) { var v = on(r).join(","); if (v) q.set(r.dataset.p, v); });
+      if (B.item && !catChanged) q.set("item", B.item);
+      location.href = "?" + q.toString();
+    }, 700);
+  }); });
+  window.addEventListener("pageshow", function (ev) { if (ev.persisted) location.reload(); });
+})();</script>';
+}
+/** the report itself for the picked view(s): '' = the full sheet; several views = one table under the other */
+function render_matrix_views(PDO $pdo, array $m, array $stallIds, string $views, int $itemId = 0): void {
+    if ($views === '') { render_sales_matrix($m); return; }
+    $vs = explode(',', $views);
+    foreach ($vs as $v) {
+        if (count($vs) > 1) echo '<h3 class="sub-title mx-view">' . e(t(matrix_views()[$v])) . '</h3>';
+        if ($v === 'sold') render_sales_matrix($m, true); else render_flow_view($pdo, $m, $stallIds, $v, $itemId);
+    }
 }
 /** Unsold / Suspected view: the open packets item by item (qty + amount) for the picked stalls, days and category */
 function render_flow_view(PDO $pdo, array $m, array $stallIds, string $view, int $itemId = 0): void {
@@ -150,14 +188,14 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
     $total = round($sub - $disc + $pack, 2);
 
     $w = "entry_date BETWEEN ? AND ? AND stall_id IN ($in)"; $p = array_merge([$from, $to], $stallIds);
-    $a = $pdo->prepare("SELECT COALESCE(SUM(total), 0) FROM cash_entries WHERE $w" . ($cat === '' ? cash_cat_sql('cash_entries.category', 'cash_entries.stall_id') : cat_pick_sql('category', $cat, 0, $stallIds))); $a->execute($p);   // all categories: a category that is OFF for a stall is left out for that stall
+    $a = $pdo->prepare("SELECT COALESCE(SUM(total), 0) FROM cash_entries WHERE $w" . ($cat === '' ? cash_cat_sql('cash_entries.category', 'cash_entries.stall_id') : cat_exact_sql('category', implode(',', array_unique(array_merge(...array_map(fn($c) => cat_expand($c, 0, $stallIds), explode(',', $cat)))))))); $a->execute($p);   // all categories: a category that is OFF for a stall is left out for that stall
     // online collection is recorded per category (section 23); rows without a category count only when every category is shown
-    $b = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM online_collections WHERE $w" . ($cat === '' ? (function_exists('online_cat_ready') && online_cat_ready() ? cash_cat_sql('online_collections.category', 'online_collections.stall_id') : '') : (function_exists('online_cat_ready') && online_cat_ready() ? ' AND category = ' . $pdo->quote($cat) : ' AND 1 = 0'))); $b->execute($p);
+    $b = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM online_collections WHERE $w" . ($cat === '' ? (function_exists('online_cat_ready') && online_cat_ready() ? cash_cat_sql('online_collections.category', 'online_collections.stall_id') : '') : (function_exists('online_cat_ready') && online_cat_ready() ? cat_exact_sql('category', $cat) : ' AND 1 = 0'))); $b->execute($p);
     $cash = round((float)$a->fetchColumn() + (float)$b->fetchColumn(), 2);
     if (!cash_role_on()) {   // Cash Collection OFF: no cash person -> compare the sales with the money the stall admin collected (Coupon Cashiers + direct collection)
-        $uq = $pdo->prepare("SELECT COALESCE(SUM(cash_total + online_amount), 0) FROM user_collections WHERE $w" . ($cat === '' ? '' : ' AND user_id IN (SELECT id FROM users WHERE category = ' . $pdo->quote($cat) . ')')); $uq->execute($p);
+        $uq = $pdo->prepare("SELECT COALESCE(SUM(cash_total + online_amount), 0) FROM user_collections WHERE $w" . ($cat === '' ? '' : ' AND user_id IN (SELECT id FROM users WHERE 1 = 1' . cat_exact_sql('category', $cat) . ')')); $uq->execute($p);
         $cash = round((float)$uq->fetchColumn(), 2);
-        if (function_exists('direct_ready') && direct_ready()) { $dq = $pdo->prepare("SELECT COALESCE(SUM(cash_amount + online_amount), 0) FROM direct_collections WHERE $w" . ($cat === '' ? '' : ' AND category = ' . $pdo->quote($cat))); $dq->execute($p); $cash = round($cash + (float)$dq->fetchColumn(), 2); }
+        if (function_exists('direct_ready') && direct_ready()) { $dq = $pdo->prepare("SELECT COALESCE(SUM(cash_amount + online_amount), 0) FROM direct_collections WHERE $w" . ($cat === '' ? '' : cat_exact_sql('category', $cat))); $dq->execute($p); $cash = round($cash + (float)$dq->fetchColumn(), 2); }
     }
 
     require_once __DIR__ . '/orders.php';   // order_items_has_is_open()

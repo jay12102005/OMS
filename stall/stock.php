@@ -168,14 +168,15 @@ render_stall_bar($me, $stall, 'stock');
     <details class="so-cat card-lite">
     <summary class="sub-title"><span><?= cat_icon($c) ?> <?= e(cat_name($c)) ?> <span class="muted">(<?= count($ci) ?>)</span></span> <span class="badge b-green so-sel" hidden></span></summary>
     <?php if (!$ci): ?><p class="empty"><?= e(t('items.empty')) ?></p><?php else: ?>
-    <table class="rtable so-table">
-      <thead><tr><th><?= e(t('th.item')) ?></th><th class="num"><?= e(t('so.current_stock')) ?></th><th class="num"><?= e(t('so.available')) ?></th><th class="num"><?= e(t('so.order_qty')) ?></th></tr></thead>
+    <table class="rtable so-table so-priced">
+      <thead><tr><th><?= e(t('th.item')) ?></th><th class="num"><?= e(t('th.price')) ?></th><th class="num"><?= e(t('so.current_stock')) ?></th><th class="num"><?= e(t('so.available')) ?></th><th class="num"><?= e(t('so.order_qty')) ?></th></tr></thead>
       <tbody>
       <?php foreach ($ci as $__k => $i): ?>
-        <?php if ($__both && $__k === 0): ?><tr class="so-sep"><td colspan="4"><b><?= e(t('so.grp_menu')) ?></b></td></tr><?php endif; ?>
-        <?php if ($__both && $__k === count($__menuI)): ?><tr class="so-sep"><td colspan="4"><b><?= e(t('so.grp_stock')) ?></b></td></tr><?php endif; ?>
+        <?php if ($__both && $__k === 0): ?><tr class="so-sep"><td colspan="5"><b><?= e(t('so.grp_menu')) ?></b></td></tr><?php endif; ?>
+        <?php if ($__both && $__k === count($__menuI)): ?><tr class="so-sep"><td colspan="5"><b><?= e(t('so.grp_stock')) ?></b></td></tr><?php endif; ?>
         <tr>
           <td data-label="<?= e(t('th.item')) ?>"><b><?= e($i['name']) ?></b><?= item_code_tag($i) ?><?= $i['stock_only'] ? ' <span class="badge b-grey">' . e(t('so.stock_only_badge')) . '</span>' : '' ?></td>
+          <td data-label="<?= e(t('th.price')) ?>" class="num"><?= (float)$i['price'] > 0 ? '<b>' . e(money($i['price'])) . '</b>' : '–' ?></td>
           <td data-label="<?= e(t('so.current_stock')) ?>" class="num"><?= number_format((int)$i['stock']) ?></td>
           <?php $__direct = !gd_item_on((int)$i['id'], (string)($i['category'] ?? 'nasta')); $__anyDirect = ($__anyDirect ?? false) || $__direct; ?>
           <?php if ($__direct && $gdrClosed && isset($gdrSubj[(int)$i['id']])): ?>

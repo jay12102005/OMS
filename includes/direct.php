@@ -238,7 +238,7 @@ function direct_panel(array $me, int $sid, array $cats, string $date, string $to
  *  and (Cash Collection ON) what the cash person recorded for the same stall + category, with the difference. $cat '' = every OFF category. Returns the rows. */
 function direct_summary(PDO $pdo, array $stallIds, string $from, string $to, string $cat = ''): array {
     $stallIds = array_values(array_unique(array_map('intval', $stallIds))); if (!$stallIds) return [];
-    $cats = $cat !== '' ? [$cat] : cat_all(); if (!$cats) return [];   // which stall has which category OFF is checked per row below
+    $cats = $cat !== '' ? explode(',', $cat) : cat_all(); if (!$cats) return [];   // which stall has which category OFF is checked per row below
     $cin = implode(',', array_map(fn($c) => $pdo->quote($c), $cats)); $sin = implode(',', $stallIds);
     $rows = [];
     $names = $pdo->query("SELECT id, name FROM stalls WHERE id IN ($sin)")->fetchAll(PDO::FETCH_KEY_PAIR);
