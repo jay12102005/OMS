@@ -30,6 +30,6 @@ table.matrix{border-collapse:collapse;width:100%;margin-top:.6rem}.matrix th,.ma
 @media print{.bar{display:none}.page{padding:0;max-width:none}.matrix{font-size:10px}.matrix th,.matrix td{padding:2px 4px}}
 </style></head><body>
 <div class="bar"><span><?= e(t('rep.heading')) ?></span><button onclick="window.print()"><?= e(t('exp.print_btn')) ?></button></div>
-<div class="page"><h1><?= e(t('app.name')) ?> — <?= e(t('rep.heading')) ?></h1>
+<div class="page"><h1><?= e(report_brand()) ?> — <?= e(t('rep.heading')) ?></h1>
 <div class="muted"><?= e(t('exp.period')) ?>: <?= e(matrix_period($m)) ?> · <?= e(t('exp.generated')) ?>: <?= e(fmt_dt(now_ts())) ?></div>
 <?php render_sales_matrix($m); ?></div></body></html>

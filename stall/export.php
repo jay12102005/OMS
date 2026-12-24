@@ -53,7 +53,7 @@ if ($format === 'docx') {
     };
     $h = fn($t) => $para($t, ['b' => true, 'sz' => 26, 'color' => '0B6E5F', 'before' => 280, 'after' => 100]);
 
-    $body  = $para(t('app.name'), ['b' => true, 'sz' => 36, 'color' => '172A3A', 'after' => 20]);
+    $body  = $para(report_brand(), ['b' => true, 'sz' => 36, 'color' => '172A3A', 'after' => 20]);
     $body .= $para(t('rep.heading') . ' — ' . $stall['name'], ['b' => true, 'sz' => 26, 'after' => 20]);
     $body .= $para(t('exp.period') . ': ' . $period . ($filters ? '   |   ' . implode(', ', $filters) : ''), ['sz' => 19, 'color' => '5F7080', 'after' => 0]);
     $body .= $para(t('exp.generated') . ': ' . $generated, ['sz' => 17, 'color' => '5F7080', 'after' => 60]);
@@ -134,7 +134,7 @@ if ($format === 'xlsx') {
     $H  = fn(array $labels) => array_map(fn($l) => ['v' => $l, 's' => 1], $labels);
     $M  = fn($v) => ['v' => (float)$v, 's' => 4];
     $N  = fn($v) => ['v' => (int)$v, 's' => 5];
-    $title = [[['v' => t('app.name') . ' — ' . $stall['name'], 's' => 3]], [['v' => t('rep.heading'), 's' => 2]],
+    $title = [[['v' => report_brand() . ' — ' . $stall['name'], 's' => 3]], [['v' => t('rep.heading'), 's' => 2]],
               [t('exp.period') . ': ' . $period . ($filters ? '   |   ' . implode(', ', $filters) : '')], [t('exp.generated') . ': ' . $generated], []];
 
     $sheets = [];
@@ -234,7 +234,7 @@ if ($format === 'xlsx') {
 <div class="bar"><span><?= e(t('exp.pdf_hint')) ?></span>
   <button class="p" onclick="window.print()"><?= e(t('exp.print_btn')) ?></button><button class="c" onclick="window.close()"><?= e(t('common.close')) ?></button></div>
 <div class="page">
-  <h1><?= e(t('app.name')) ?> — <?= e($stall['name']) ?></h1>
+  <h1><?= e(report_brand()) ?> — <?= e($stall['name']) ?></h1>
   <div class="sub"><b><?= e(t('rep.heading')) ?></b></div>
   <div class="sub"><?= e(t('exp.period')) ?>: <?= e($period) ?><?= $filters ? ' &nbsp;|&nbsp; ' . e(implode(', ', $filters)) : '' ?></div>
   <div class="sub small"><?= e(t('exp.generated')) ?>: <?= e($generated) ?></div>

@@ -29,7 +29,7 @@ function doc_xlsx_send(string $title, string $sub, array $blocks, string $filena
     if (!class_exists('ZipArchive')) { http_response_code(500); exit(t('exp.err_zip')); }
     $rows = [];   // each row: list of [value, style]  (style 0 normal, 1 bold, 2 bold + fill, 3 money, 4 bold money)
     $S = fn($v, $st = 0) => [$v, $st];
-    $rows[] = [$S(t('app.name'), 1)]; $rows[] = [$S($title, 1)]; $rows[] = [$S(($sub !== '' ? $sub . '   |   ' : '') . t('exp.generated') . ': ' . fmt_dt(time()))]; $rows[] = [];
+    $rows[] = [$S(report_brand(), 1)]; $rows[] = [$S($title, 1)]; $rows[] = [$S(($sub !== '' ? $sub . '   |   ' : '') . t('exp.generated') . ': ' . fmt_dt(time()))]; $rows[] = [];
     $cell = fn($v, $bold = false) => is_float($v) ? [$v, $bold ? 4 : 3] : (is_int($v) ? [$v, $bold ? 4 : 3] : [(string)$v, $bold ? 1 : 0]);
     foreach ($blocks as $b) {
         switch ($b['k'] ?? 'table') {
@@ -92,7 +92,7 @@ tr{break-inside:avoid}thead{display:table-header-group}.r{text-align:right}tr.b 
 .statement .st-title td{font-weight:800;font-size:12px;background:#e8eef7}.statement .st-period td{border:0;color:#5f7080;font-size:10px}.statement .st-stall td{font-weight:800;background:#eef3f6}.statement .st-round td{font-weight:700}.statement .st-cat td:not(.amt){padding-left:8px}.statement .st-blank td{border:0;padding:2px}.muted{color:#5f7080}
 @media print{body{background:#fff}.bar{display:none}.page{width:auto;max-width:none;margin:0;padding:0;box-shadow:none;min-height:0}th,tr.b td,.statement td,.cards div{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>
 <div class="bar"><span><?= e(t('exp.pdf_hint')) ?></span><button class="p" onclick="window.print()"><?= e(t('exp.print_btn')) ?></button><button class="c" onclick="window.close()"><?= e(t('common.close')) ?></button></div>
-<div class="page"><h1><?= e(t('app.name')) ?></h1><div class="sub"><b><?= e($title) ?></b></div><div class="sub"><?= e($sub) ?><?= $sub !== '' ? ' &nbsp;|&nbsp; ' : '' ?><?= e(t('exp.generated')) ?>: <?= e(fmt_dt(time())) ?></div>
+<div class="page"><h1><?= e(report_brand()) ?></h1><div class="sub"><b><?= e($title) ?></b></div><div class="sub"><?= e($sub) ?><?= $sub !== '' ? ' &nbsp;|&nbsp; ' : '' ?><?= e(t('exp.generated')) ?>: <?= e(fmt_dt(time())) ?></div>
 <?php foreach ($blocks as $b): switch ($b['k'] ?? 'table'):
   case 'h': ?><h2><?= e($b['text']) ?></h2><?php break;
   case 'text': ?><p style="margin:4px 0"><?= !empty($b['b']) ? '<b>' . e($b['text']) . '</b>' : e($b['text']) ?></p><?php break;

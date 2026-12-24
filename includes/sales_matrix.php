@@ -310,7 +310,7 @@ function sales_matrix_xlsx(array $m, string $filename): void {
     // styles: 0 normal, 1 title, 2 italic, 3 header (bold, centre, border), 4 text bordered, 5 integer bordered, 6 money bordered, 7 money bold bordered, 8 label bold right bordered, 9 label right bordered
     $rows = []; $merges = []; $n = max(1, count($m['stalls'])); $x2 = !empty($m['split']) ? 2 : 0; $n2 = $n + $x2; $last = $n2 + 3;   // 0-based index of the Amount column
     $put = function (int $r, int $c, $v, int $s) use (&$rows) { $rows[$r][$c] = [$v, $s]; };
-    $r = 0; $put($r, 0, t('app.name') . ' — ' . t('rep.heading'), 1); $r++;
+    $r = 0; $put($r, 0, report_brand() . ' — ' . t('rep.heading'), 1); $r++;
     $put($r, 0, t('exp.period') . ': ' . matrix_period($m), 2); $r += 2;
     $h1 = $r; $put($r, 0, t('th.item'), 3); $put($r, 1, $m['colhead'] ?? t('common.stall'), 3); for ($c = 2; $c <= $n; $c++) $put($r, $c, '', 3);
     $put($r, $n2 + 1, t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales'), 3); $put($r, $n2 + 2, t('th.rate'), 3); $put($r, $n2 + 3, t('th.amount'), 3);

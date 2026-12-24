@@ -19,7 +19,7 @@ $cur = fn($v) => number_format((float)$v, 2);
 $land = !empty($d['show_stalls']) && count($d['stalls']) > 3;
 ?><!DOCTYPE html>
 <html lang="<?= e(current_lang()) ?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?= e(plk('sheet_title')) ?></title>
+<title><?= e(pl_title()) ?></title>
 <style>
 @page{size:A4 <?= $land ? 'landscape' : 'portrait' ?>;margin:10mm}
 body{margin:0;font:12px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Gujarati","Noto Sans Devanagari","Nirmala UI",sans-serif;color:#000;background:#fff}

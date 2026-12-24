@@ -78,7 +78,7 @@ function bk_matrix_block(array $m): array {
     }
     foreach (matrix_summary_lines($m) as [$lab, $val, $bold]) $sumRow((string)$lab, matrix_num((float)$val), (bool)$bold);
     if (seller_role_on() && empty($m['filtered'])) { $sumRow(t('mx.unsold'), matrix_num((float)$m['unsold']), true); $sumRow(t('mx.unsold_pack'), matrix_num((float)($m['unsold_pack'] ?? 0)), false); }
-    return ['k' => 'table', 'title' => t('app.name') . ' - ' . t('rep.heading') . ' - ' . matrix_period($m), 'head' => $head, 'rows' => $rows, 'align' => $align];
+    return ['k' => 'table', 'title' => report_brand() . ' - ' . t('rep.heading') . ' - ' . matrix_period($m), 'head' => $head, 'rows' => $rows, 'align' => $align];
 }
 function bk_pl_block(array $d): array {
     $cur = fn($v) => number_format((float)$v, 2); $showSt = !empty($d['show_stalls']); $prod = ($d['mode'] ?? 'sales') === 'production';
@@ -142,7 +142,7 @@ function bk_render_blocks(SimplePdf $pdf, array $blocks): void {
 }
 /** one PDF of several sections: [section title => captured page] */
 function bk_pdf(string $docTitle, array $parts): string {
-    $pdf = new SimplePdf(t('app.name'), $docTitle . ' - ' . date('d-m-Y H:i')); $pdf->heading($docTitle, 16);
+    $pdf = new SimplePdf(report_brand(), $docTitle . ' - ' . date('d-m-Y H:i')); $pdf->heading($docTitle, 16);
     foreach ($parts as $sec => $c) {
         $pdf->heading((string)$sec, 13);
         if (!$c) { $pdf->line('-'); continue; }

@@ -6,6 +6,8 @@
 
 /** the wording that says Pustak / Book stalls in the Book section reads neutral in the Food section */
 function plk(string $k): string { return t((is_book() ? 'pl.' : 'plf.') . $k); }
+/** title of the sheet with the section's name: "Bhakti Food Zone — ..." / "Satsang Sahitya Store — ..." */
+function pl_title(): string { return report_brand() . ' — ' . plk('sheet_title'); }
 function pl_ready(): bool {
     static $r = null;
     if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM items LIKE 'pl_pred_show'") && schema_has("SHOW COLUMNS FROM items LIKE 'cost_price'"); } catch (Throwable $e) { $r = false; } }
@@ -147,7 +149,7 @@ function pl_render_sheet(array $d, callable $cur): void {
 ?>
 <?php $showSt = !empty($d['show_stalls']); $ns = $showSt ? max(1, count($d['stalls'])) : 0; $nc = $ns + 6; $totLab = ($d['mode'] ?? 'sales') === 'production' ? t('pl.total_prod') : t('pl.total_sales'); $fl = fn(string $label, string $val, bool $b = false) => '<tr class="pl-f' . ($b ? ' b' : '') . '"><td colspan="' . ($nc - 1) . '" class="r">' . e($label) . '</td><td class="num">' . $val . '</td></tr>'; ?>
   <div class="table-wrap pl-scroll"><table class="pl-fmt">
-    <tr><th colspan="<?= $nc ?>" class="pl-ttl"><?= e(plk('sheet_title')) ?></th></tr>
+    <tr><th colspan="<?= $nc ?>" class="pl-ttl"><?= e(pl_title()) ?></th></tr>
     <tr class="pl-gap"><td colspan="<?= $nc ?>"></td></tr>
     <?php if ($showSt): ?>
     <tr><th rowspan="2"><?= e(t('th.item')) ?></th><th colspan="<?= $ns ?>"><?= e(t('common.stall')) ?></th><th rowspan="2"><?= e($totLab) ?></th><th rowspan="2"><?= e(pl_cost_lab($d)) ?></th><th rowspan="2"><?= e(t('pl.sales')) ?></th><th rowspan="2"><?= e(t('pl.rate')) ?></th><th rowspan="2"><?= e(t('th.amount')) ?></th></tr>
@@ -192,7 +194,7 @@ function pl_xlsx(array $d, string $filename): void {
     $rows = []; $merges = []; $showSt = !empty($d['show_stalls']); $n = $showSt ? max(1, count($d['stalls'])) : 0; $last = $n + 5; $totLab = ($d['mode'] ?? 'sales') === 'production' ? t('pl.total_prod') : t('pl.total_sales');   // 0-based index of the Amount column
     $put = function (int $r, int $c, $v, int $s) use (&$rows) { $rows[$r][$c] = [$v, $s]; };
     $money = fn($v) => round((float)$v, 2);
-    $r = 0; $put($r, 0, plk('sheet_title'), 3); for ($c = 1; $c <= $last; $c++) $put($r, $c, '', 3); $merges[] = 'A1:' . $col($last) . '1'; $r += 2;
+    $r = 0; $put($r, 0, pl_title(), 3); for ($c = 1; $c <= $last; $c++) $put($r, $c, '', 3); $merges[] = 'A1:' . $col($last) . '1'; $r += 2;
     $h1 = $r;
     if ($showSt) {
         $put($r, 0, t('th.item'), 3); $put($r, 1, t('common.stall'), 3); for ($c = 2; $c <= $n; $c++) $put($r, $c, '', 3);

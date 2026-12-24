@@ -76,7 +76,7 @@ function cash_statement_xlsx(array $st, string $filename): void {
     foreach ($st['rows'] as $row) {
         $r++; $c = '';
         switch ($row['t']) {
-            case 'title':  $c = $cell("A$r", $row['label'], 4) . $cell("F$r", $T, 1) . $cell("G$r", (float)$row['amount'], 3); break;
+            case 'title':  $c = $cell("A$r", book_title($row['label']), 4) . $cell("F$r", $T, 1) . $cell("G$r", (float)$row['amount'], 3); break;
             case 'period': $c = $cell("A$r", $row['label'], 5); break;
             case 'stall':  $c = $cell("A$r", $row['label'], 1) . $cell("E$r", $T, 1) . $cell("F$r", (float)$row['amount'], 3); break;
             case 'round':  $c = $cell("B$r", $row['label'] . ($row['sub'] !== '' ? ' (' . $row['sub'] . ')' : ''), 1) . $cell("D$r", $T, 1) . $cell("E$r", (float)$row['amount'], 3); break;

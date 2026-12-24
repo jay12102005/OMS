@@ -108,6 +108,10 @@ function section(): string {
     return $c[$e];
 }
 function is_book(): bool { return section() === 'book'; }
+/** Book section only: its name in front of the title of a report that shows no name (the Food reports stay as they are) */
+function book_title(string $t): string { return is_book() ? report_brand() . ' — ' . $t : $t; }
+/** the name printed on top of every downloaded / printed report: the name of the section the report belongs to ($eid = another event than the current one) */
+function report_brand(int $eid = 0): string { return ($eid > 0 ? ((event_row($eid)['section'] ?? 'food') === 'book') : is_book()) ? t('sec.book') : t('app.name'); }
 /** the Book twin of the current food event, made on first use (own categories, rounds; users / stalls / items are added by the super admin) */
 function book_twin_ensure(int $base = 0): int {
     $b = $base > 0 ? $base : ev_base(); if ($b < 1 || !section_ready()) return 0;

@@ -103,6 +103,7 @@ function ir_xlsx(array $sheets): string {
             if (is_int($v)) return '<c r="' . $ref . '" s="' . ($st === 2 ? 2 : 0) . '"><v>' . $v . '</v></c>';
             return '<c r="' . $ref . '" t="inlineStr" s="' . $st . '"><is><t xml:space="preserve">' . $x($v) . '</t></is></c>';
         };
+        if ($tables && is_book()) { $r++; $xml .= '<row r="' . $r . '">' . $cell(0, $r, report_brand(), 3) . '</row>'; }   // the store name on top
         foreach ($tables as $t) {
             $r++; $xml .= '<row r="' . $r . '">' . $cell(0, $r, $t['title'], 3) . '</row>';
             $r++; $xml .= '<row r="' . $r . '">'; foreach ($t['head'] as $i => $h) $xml .= '<c r="' . $col($i) . $r . '" t="inlineStr" s="1"><is><t xml:space="preserve">' . $x($h) . '</t></is></c>'; $xml .= '</row>';
@@ -135,7 +136,7 @@ function ir_xlsx(array $sheets): string {
 /** PDF (Latin text only): $sections = [section heading => [tables]] */
 function ir_pdf(string $docTitle, array $sections): string {
     require_once __DIR__ . '/pdf_simple.php';
-    $pdf = new SimplePdf('Bhakti Food Zone', $docTitle . ' - ' . date('d-m-Y H:i'));
+    $pdf = new SimplePdf(report_brand(), $docTitle . ' - ' . date('d-m-Y H:i'));
     $pdf->heading($docTitle, 16);
     foreach ($sections as $sec => $tables) {
         $pdf->heading((string)$sec, 13);
@@ -163,7 +164,7 @@ body{margin:0;background:#dfe5e9;font:11px/1.4 system-ui,-apple-system,"Segoe UI
 h1{font-size:18px;margin:0}h2{font-size:13px;margin:16px 0 5px;color:#0b6e5f}.sub{color:#5f7080;margin:2px 0}table{width:100%;border-collapse:collapse;margin-bottom:4px}th{background:#0b6e5f;color:#fff;text-align:left;padding:4px <?= $wide ? '3px' : '6px' ?>;font-size:<?= $wide ? '9' : '10.5' ?>px}td{font-size:<?= $wide ? '9.5' : '11' ?>px;padding:4px <?= $wide ? '3px' : '6px' ?>;border-bottom:1px solid #d5dde2;vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap}tr{break-inside:avoid}thead{display:table-header-group}.r{text-align:right}tr.b td{font-weight:700;background:#f1f6f4}.small{font-size:10px;color:#5f7080}
 @media print{body{background:#fff}.bar{display:none}.page{width:auto;max-width:none;margin:0;padding:0;box-shadow:none;min-height:0}th,tr.b td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>
 <div class="bar"><span><?= e(t('exp.pdf_hint')) ?></span><button class="p" onclick="window.print()"><?= e(t('exp.print_btn')) ?></button><button class="c" onclick="window.close()"><?= e(t('common.close')) ?></button></div>
-<div class="page"><h1><?= e(t('app.name')) ?></h1><div class="sub"><b><?= e($title) ?></b></div><div class="sub"><?= e($sub) ?> &nbsp;|&nbsp; <?= e(t('exp.generated')) ?>: <?= e(fmt_dt(time())) ?></div>
+<div class="page"><h1><?= e(report_brand()) ?></h1><div class="sub"><b><?= e($title) ?></b></div><div class="sub"><?= e($sub) ?> &nbsp;|&nbsp; <?= e(t('exp.generated')) ?>: <?= e(fmt_dt(time())) ?></div>
 <?php if (!$tables): ?><p class="small"><?= e(t('tally.none')) ?></p><?php endif; ?>
 <?php foreach ($tables as $tb): ?><h2><?= e($tb['title']) ?></h2><table><thead><tr><?php foreach ($tb['head'] as $i => $h): ?><th class="<?= ($tb['align'][$i] ?? 'L') === 'R' ? 'r' : '' ?>"><?= e($h) ?></th><?php endforeach; ?></tr></thead><tbody>
 <?php foreach ($tb['rows'] as $row): $c = $row['c'] ?? $row; ?><tr class="<?= !empty($row['b']) ? 'b' : '' ?>"><?php foreach (array_values($c) as $i => $v): ?><td class="<?= ($tb['align'][$i] ?? 'L') === 'R' ? 'r' : '' ?>"><?= e(is_float($v) ? money($v) : (string)$v) ?></td><?php endforeach; ?></tr><?php endforeach; ?>

@@ -125,7 +125,7 @@ function evb_xlsx(int $eid, string $eventName): string {
 function evb_pdf(int $eid, string $eventName): string {
     require_once __DIR__ . '/pdf_simple.php';
     $pdo = db(); $money = fn($v) => number_format((float)$v, 2);
-    $pdf = new SimplePdf('Bhakti Food Zone', 'Event backup: ' . $eventName . ' - ' . date('d-m-Y H:i'));
+    $pdf = new SimplePdf(report_brand($eid), 'Event backup: ' . $eventName . ' - ' . date('d-m-Y H:i'));
     $pdf->heading('Event: ' . $eventName, 17); $pdf->line('Backup made on ' . date('d-m-Y H:i') . ' before the event was deleted. The Excel file holds every detail.'); $pdf->gap();
     $q = $pdo->prepare('SELECT s.id, s.name, COUNT(o.id) n, COALESCE(SUM(o.total_qty),0) q, COALESCE(SUM(o.total_amount),0) a,
         COALESCE(SUM(CASE WHEN o.payment_method = \'cash\' THEN o.total_amount END),0) c, COALESCE(SUM(CASE WHEN o.payment_method = \'online\' THEN o.total_amount END),0) ol
