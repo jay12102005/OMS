@@ -185,7 +185,8 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
         $rf = $pdo->prepare("SELECT COALESCE(SUM(r.amount), 0) FROM refunds r JOIN users ru ON ru.id = r.user_id LEFT JOIN orders ro ON ro.id = r.order_id WHERE r.stall_id IN ($in) AND " . $day('r.refunded_at') . cat_exact_sql('COALESCE(ro.category, ru.category)', $cat)); $rf->execute(array_merge($stallIds, [$from, $to]));
         $refund = round((float)$rf->fetchColumn(), 2);
     } catch (Throwable $e) { /* refunds table not created yet */ }
-    $total = round($sub - $disc + $pack, 2);
+    $susp = suspect_on() ? suspect_summary($pdo, $stallIds, $from, $to, $oCat) : null;   // suspected coupons: the money was received, so amount + packaging belong to the Total
+    $total = round($sub - $disc + $pack + (float)($susp['amt'] ?? 0) + (float)($susp['pack'] ?? 0), 2);
 
     $w = "entry_date BETWEEN ? AND ? AND stall_id IN ($in)"; $p = array_merge([$from, $to], $stallIds);
     $a = $pdo->prepare("SELECT COALESCE(SUM(total), 0) FROM cash_entries WHERE $w" . ($cat === '' ? cash_cat_sql('cash_entries.category', 'cash_entries.stall_id') : cat_exact_sql('category', implode(',', array_unique(array_merge(...array_map(fn($c) => cat_expand($c, 0, $stallIds), explode(',', $cat)))))))); $a->execute($p);   // all categories: a category that is OFF for a stall is left out for that stall
@@ -208,7 +209,7 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
             'colhead' => $byDate ? (count($realStalls) === 1 ? $realStalls[0]['name'] : t('mx.all_stalls')) : t('common.stall'),
             'daytot' => array_map(fn($v) => round($v, 2), $dayAmt),
             'stalls' => $stalls, 'items' => $items, 'sub' => $sub, 'refund' => $refund, 'pack' => $pack, 'total' => $total, 'cash' => $cash, 'combined' => $combined,
-            'diff' => round($cash - $total, 2), 'grand' => $cash, 'unsold' => round((float)$uns['a'], 2), 'unsold_pack' => round((float)$uns['p'], 2), 'susp' => suspect_on() ? suspect_summary($pdo, $stallIds, $from, $to, $oCat) : null,
+            'diff' => round($cash - $total, 2), 'grand' => $cash, 'unsold' => round((float)$uns['a'], 2), 'unsold_pack' => round((float)$uns['p'], 2), 'susp' => $susp,
             'iflow' => ($itemId > 0 && !$godown) ? (stall_item_flow($pdo, $stallIds, $from, $to, $itemId, $oCat)[$itemId] ?? ['sold' => 0, 'unsold' => 0, 'uns_amt' => 0.0, 'uns_pack' => 0.0, 'susp' => 0, 'susp_amt' => 0.0]) : null, 'ipack' => round($packTotal, 2), 'from' => $from, 'to' => $to];
 }
 
@@ -226,9 +227,12 @@ function matrix_summary_lines(array $m): array {
     }   // an item / godown view: only the total of the rows shown (cash, packing, refund belong to the whole report)
     $names = $m['stall_names'] ?? implode(', ', array_column($m['stalls'], 'name'));
     return [
-        ...$dl, [t('mx.refund'), $m['refund'], false], [t('mx.packing'), $m['pack'], false], [t('common.total'), $m['total'], true],
-        ...(($m['combined'] ?? '') !== '' ? [] : [[t(cash_role_on() ? 'mx.cash_online' : 'mx.cash_online_off', ['stalls' => $names]), $m['cash'], false], [t('mx.difference'), $m['diff'], false], [t(cash_role_on() ? 'mx.grand' : 'mx.grand_off'), $m['grand'], true]]),
+        ...$dl,
         ...(!empty($m['susp']) ? [[t('mx.suspect', ['n' => (int)$m['susp']['n']]), (float)$m['susp']['amt'], false]] : []),
+        ...((float)($m['susp']['pack'] ?? 0) > 0 ? [[t('mx.suspect_pack'), (float)$m['susp']['pack'], false]] : []),   // only when packaging was charged on a suspected coupon
+        [t('mx.packing'), $m['pack'], false], [t('common.total'), $m['total'], true],
+        ...(($m['combined'] ?? '') !== '' ? [] : [[t(cash_role_on() ? 'mx.cash_online' : 'mx.cash_online_off', ['stalls' => $names]), $m['cash'], false], [t('mx.difference'), $m['diff'], false], [t(cash_role_on() ? 'mx.grand' : 'mx.grand_off'), $m['grand'], true]]),
+        [t('mx.refund'), $m['refund'], false],
     ];
 }
 const MX_FMT = 'matrix_num';
@@ -263,7 +267,7 @@ function render_sales_matrix(array $m, bool $soldOnly = false): void {
     <tr class="sum"><td colspan="<?= max(1, $n) + 3 + $x ?>" class="r"><?= e(t('mx.unsold_pack')) ?></td><td class="num"><?= e(matrix_num($m['unsold_pack'] ?? 0)) ?></td></tr><?php endif; ?>
   </tbody>
 </table></div>
-<p class="muted small"><?= e(t(seller_role_on() ? 'mx.note' : 'mx.note_off', ['time' => day_start_label()])) ?></p>
+<p class="muted small"><?= e(t(seller_role_on() ? 'mx.note' : 'mx.note_off', ['time' => day_start_label()])) ?><?= !empty($m['susp']) ? ' ' . e(t('mx.note_susp')) : '' ?></p>
 <?php if (!empty($m['cat'])): ?><p class="muted small">ℹ️ <?= e(t('cat.online_note')) ?></p><?php endif; ?>
 <?php }
 

@@ -1638,6 +1638,8 @@ return [
     'tc.dm_h' => 'Stall admins (private chat)',
     'tc.dm_note' => 'Private chat: only the Super Admin and this stall admin can see these messages.',
     'nav.suspect' => 'Suspected coupons',
+    'mx.suspect_pack' => 'Suspected coupons - packing charges',
+    'mx.note_susp' => 'Total also includes the suspected coupons (amount + packing charges), because their money was received.',
     'mx.suspect' => 'Suspected coupons ({n}) - amount',
     'susp.title' => 'Suspected coupons',
     'susp.off_note' => 'OFF: a coupon that nobody comes to take keeps its items blocked (as before).',
