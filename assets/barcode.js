@@ -187,7 +187,7 @@
       if (!sel[g.id]) return;
       const sc = sel[g.id];
       h += `<div class="grp-cart"><div class="grp-cart-h">🎁 <b>${esc(g.name)}</b> <span class="badge b-green">${esc(t('js.combo_pick', {n: g.pick, d: +g.disc}))}</span></div>`
-        + g.items.filter(x => cart[x.item_id]).map(x => line(String(x.item_id), g)).join('')
+        + g.items.filter(x => cart[x.item_id] && sel[g.id].inn[x.item_id]).map(x => line(String(x.item_id), g)).join('')
         + `<div class="grp-note">${sc.k ? esc(t('js.combo_formed', {n: sc.k})) : esc(g.items.some(x => x.req) ? t('js.combo_need_req', {n: g.pick, items: g.items.filter(x => x.req).map(x => x.name).join(', ')}) : t('js.combo_need', {n: g.pick}))}${sc.left && sc.k ? ' · ' + esc(t('js.combo_left', {n: sc.left})) : ''}</div></div>`;
     });
     h += outRows.join('');
