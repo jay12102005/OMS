@@ -45,7 +45,7 @@ function stall_collected(PDO $pdo, int $sid, string $date, string $cat = ''): ar
     $q = $pdo->prepare('SELECT COALESCE(SUM(cash_total),0) c, COALESCE(SUM(online_amount),0) o FROM user_collections WHERE stall_id = ? AND entry_date = ?' . $uc); $q->execute([$sid, $date]); $r = $q->fetch();
     $c = (float)$r['c']; $o = (float)$r['o'];
     require_once __DIR__ . '/user_collect.php';
-    foreach (self_sales($pdo, $date, $date, [$sid], $mem ? ' AND o.category IN (' . $mq() . ')' : '') as $x) { if ($x['pm'] === 'online') $o += (float)$x['s']; else $c += (float)$x['s']; }   // the stall admin's self orders
+    foreach (admin_money($pdo, $date, $date, [$sid], $mem ? ' AND o.category IN (' . $mq() . ')' : '') as $x) { if ($x['pm'] === 'online') $o += (float)$x['s']; else $c += (float)$x['s']; }   // the stall admin's self orders and his refunds of suspected coupons
     if (function_exists('direct_ready') && direct_ready()) { $q = $pdo->prepare('SELECT COALESCE(SUM(cash_amount),0) c, COALESCE(SUM(online_amount),0) o FROM direct_collections WHERE stall_id = ? AND entry_date = ?' . ($mem ? ' AND category IN (' . $mq() . ')' : '')); $q->execute([$sid, $date]); $r = $q->fetch(); $c += (float)$r['c']; $o += (float)$r['o']; }
     return ['cash' => $c, 'online' => $o];
 }

@@ -49,7 +49,7 @@ function nav_for(array $u): array {
             require_once __DIR__ . '/cash.php'; require_once __DIR__ . '/direct.php';
             if ($st->fetchColumn() === 'food') {
                 if (direct_only((int)$u['stall_id'])) $nav[] = ['usercash', 'stall/user_cash.php', t('nav.user_cash')];   // every category OFF: only Stock Order + User Cash (= direct collection)
-                else { array_splice($nav, 2, 0, [['smenu', 'stall/menu.php', t('nav.stall_menu')]]); require_once __DIR__ . '/self_order.php'; if (so_ok((int)$u['stall_id'])) array_splice($nav, 3, 0, [['selforder', 'stall/self_order.php', t('nav.self_order')]]); if (bhet_ready()) $nav[] = ['bhet', 'stall/bhet.php', t('bhet.menu')]; $nav[] = ['usercash', 'stall/user_cash.php', t('nav.user_cash')]; $nav[] = ['users', 'stall/users.php', t('nav.users')]; $nav[] = ['orders', 'stall/orders.php', t('nav.orders_report')]; $nav[] = rfq_nav($u); }
+                else { array_splice($nav, 2, 0, [['smenu', 'stall/menu.php', t('nav.stall_menu')]]); require_once __DIR__ . '/self_order.php'; if (so_ok((int)$u['stall_id'])) array_splice($nav, 3, 0, [['selforder', 'stall/self_order.php', t('nav.self_order')]]); if (bhet_ready()) $nav[] = ['bhet', 'stall/bhet.php', t('bhet.menu')]; $nav[] = ['usercash', 'stall/user_cash.php', t('nav.user_cash')]; $nav[] = ['users', 'stall/users.php', t('nav.users')]; $nav[] = ['orders', 'stall/orders.php', t('nav.orders_report')]; $nav[] = rfq_nav($u); require_once __DIR__ . '/suspect_refund.php'; if (spr_ok((int)$u['stall_id'])) $nav[] = ['susref', 'stall/suspected_refund.php', '⚠️ ' . t('nav.susp_refund')]; }
             }
             return $nav;
         case 'user':

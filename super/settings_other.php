@@ -1,9 +1,10 @@
 <?php
-// Super admin: Other setting. Self order ON / OFF + the stalls that may use it.
+// Super admin: Other setting. Self order and Suspected refund: each ON / OFF + the stalls that may use it.
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/layout.php';
 require_once __DIR__ . '/../includes/settings_ui.php';
 require_once __DIR__ . '/../includes/self_order.php';
+require_once __DIR__ . '/../includes/suspect_refund.php';
 $me = require_login(['super_admin']);
 $pdo = db(); $ready = app_settings_ready();
 $stalls = $pdo->query('SELECT id, name FROM stalls WHERE event_id = ' . ev() . " AND type = 'food' ORDER BY name")->fetchAll();
@@ -14,6 +15,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     elseif ($a === 'self_stalls' && so_on()) {
         $pick = array_values(array_intersect(array_map('intval', array_column($stalls, 'id')), array_map('intval', (array)($_POST['stalls'] ?? []))));
         setting_set('self_order_stalls', implode(',', $pick)); flash(t('cset.saved'));
+    }
+    elseif ($a === 'spr_on') { $on = (string)($_POST['on'] ?? '0') === '1'; setting_set('susp_refund_on', $on ? '1' : '0'); flash(t($on ? 'spr.on_done' : 'spr.off_done')); }
+    elseif ($a === 'spr_stalls' && spr_on()) {
+        $pick = array_values(array_intersect(array_map('intval', array_column($stalls, 'id')), array_map('intval', (array)($_POST['stalls'] ?? []))));
+        setting_set('susp_refund_stalls', implode(',', $pick)); flash(t('cset.saved'));
     }
     redirect('super/settings_other.php');
 }
@@ -32,6 +38,22 @@ settings_tabs('other');
     <div class="evc-t"><?= e(t('selfo.pick')) ?></div>
     <div class="evc-row" style="padding-bottom:6px">
     <?php foreach ($stalls as $s): ?><label class="gdr-cat"><input type="checkbox" name="stalls[]" value="<?= (int)$s['id'] ?>" <?= in_array((int)$s['id'], $sel, true) ? 'checked' : '' ?>> <?= e($s['name']) ?></label><?php endforeach; ?>
+    </div>
+    <button class="btn btn-primary"><?= e(t('common.save')) ?></button>
+  </form>
+  <?php endif; ?>
+</section>
+<?php $sOn = spr_on(); $sSel = spr_stalls(); ?>
+<section class="card">
+  <h2 class="gd-head"><span>⚠️ <?= e(t('spr.title')) ?></span>
+    <form method="post" class="gd-sw"><?= csrf_field() ?><input type="hidden" name="action" value="spr_on"><input type="hidden" name="on" value="<?= $sOn ? '0' : '1' ?>"><button class="gd-btn <?= $sOn ? 'on' : 'off' ?>"><i></i><span><?= e(t($sOn ? 'gd.on' : 'gd.off')) ?></span></button></form></h2>
+  <p class="muted small"><?= e(t('spr.set_note')) ?></p>
+  <?php if ($sOn): ?>
+  <?php if (!suspect_on()): ?><p class="alert alert-error"><?= e(t('spr.susp_off')) ?></p><?php endif; ?>
+  <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="spr_stalls">
+    <div class="evc-t"><?= e(t('selfo.pick')) ?></div>
+    <div class="evc-row" style="padding-bottom:6px">
+    <?php foreach ($stalls as $s): ?><label class="gdr-cat"><input type="checkbox" name="stalls[]" value="<?= (int)$s['id'] ?>" <?= in_array((int)$s['id'], $sSel, true) ? 'checked' : '' ?>> <?= e($s['name']) ?></label><?php endforeach; ?>
     </div>
     <button class="btn btn-primary"><?= e(t('common.save')) ?></button>
   </form>

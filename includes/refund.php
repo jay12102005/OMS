@@ -70,15 +70,16 @@ function refund_check_locked(array $lines, array $do, array $locked): void {
 }
 
 /** Gives the refund. $qtys: order_item_id => packets. Returns ['total' => amount, 'packets' => n, 'order' => code]. Throws RuntimeException with a message for the user. */
-function do_refund(PDO $pdo, array $me, string $code, array $qtys, bool $stockBack): array {
+/** $by = the stall admin who gives the refund of a SUSPECTED coupon himself (includes/suspect_refund.php): any date, only packets that were never given; booked on him, not on the cashier ($me). */
+function do_refund(PDO $pdo, array $me, string $code, array $qtys, bool $stockBack, ?array $by = null): array {
     $pdo->beginTransaction();
     try {
         $o = refund_find_order($pdo, (int)$me['id'], $code, true);
         if (!$o) throw new RuntimeException(t('rf.err_order'));
-        if (!user_refund_ok((int)$me['id']) || $o['payment_method'] !== 'cash') throw new RuntimeException(t('rf.err_online'));
+        if ((!$by && !user_refund_ok((int)$me['id'])) || $o['payment_method'] !== 'cash') throw new RuntimeException(t('rf.err_online'));
         $grp = refund_group_orders($pdo, $o, true);   // a combined order: all its parts are refunded together
         $ordById = array_column($grp, null, 'id'); $vis = (string)$grp[0]['order_code'];   // the code the customer holds is the first part
-        foreach ($grp as $go) if (!refund_order_open($go)) throw new RuntimeException(t('rf.err_old'));
+        if (!$by) foreach ($grp as $go) if (!refund_order_open($go)) throw new RuntimeException(t('rf.err_old'));
         $lines = array_column(refund_group_lines($pdo, $grp, true), null, 'id');
         $do = [];
         foreach ($qtys as $id => $q) {
@@ -86,6 +87,7 @@ function do_refund(PDO $pdo, array $me, string $code, array $qtys, bool $stockBa
             if ($q < 1) continue;
             if (!isset($lines[$id])) throw new RuntimeException(t('rf.err_order'));
             if ($q > (int)$lines[$id]['qty']) throw new RuntimeException(t('rf.err_qty', ['name' => $lines[$id]['item_name'], 'n' => (int)$lines[$id]['qty']]));
+            if ($by && (!empty($ordById[(int)$lines[$id]['order_id']]['suspect_off']) || $q > (int)$lines[$id]['qty'] - (int)$lines[$id]['delivered_qty'])) throw new RuntimeException(t('susp.err_nf'));   // reverted or given in the meantime
             $do[$id] = $q;
         }
         if (!$do) throw new RuntimeException(t('rf.err_none'));
@@ -117,7 +119,7 @@ function do_refund(PDO $pdo, array $me, string $code, array $qtys, bool $stockBa
             else $pdo->prepare('UPDATE order_items SET qty = ?, delivered_qty = delivered_qty - ? WHERE id = ?')->execute([$newQty, $fromDelivered, $id]);
             $amt = round($r * (float)$L['price'], 2); $total += $amt; $packets += $r; $perOrder[(int)$Lo['id']] = ($perOrder[(int)$Lo['id']] ?? 0) + $amt;   // the price of the line already includes the packaging charge, so it is refunded too
             $pk = min($amt, round($r * (float)$L['pack_charge'], 2)); $packTotal += $pk;
-            $row = [(int)$Lo['id'], $vis, (int)$Lo['stall_id'], (int)$me['id'], $L['item_id'], $L['item_name'], $r, $fromDelivered, ($stockBack && $fromDelivered > 0) ? 1 : 0, $L['price'], $amt, $Lo['payment_method']];
+            $row = [(int)$Lo['id'], $vis, (int)$Lo['stall_id'], (int)($by['id'] ?? $me['id']), $L['item_id'], $L['item_name'], $r, $fromDelivered, ($stockBack && $fromDelivered > 0) ? 1 : 0, $L['price'], $amt, $Lo['payment_method']];
             if ($packOn) $row[] = $pk;
             $insR->execute($row);
         }

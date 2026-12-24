@@ -106,6 +106,7 @@ $sum = ['oc' => 0.0, 'oo' => 0.0, 'cc' => 0.0, 'co' => 0.0];
 foreach ($users as $u) { $i = (int)$u['id']; $sum['oc'] += $ord[$i]['cash'] ?? 0; $sum['oo'] += $ord[$i]['online'] ?? 0; $sum['cc'] += $coll[$i]['cash'] ?? 0; $sum['co'] += $coll[$i]['online'] ?? 0; }
 
 // self orders of the stall admin (Settings > Other setting): the money is with him already = collected
+$admRef = []; foreach (admin_refunds($pdo, $date, $date, [$sid], cat_pick_sql('o.category', '', $sid)) as $r) $admRef[(int)$r['user_id']] = ($admRef[(int)$r['user_id']] ?? 0) - (float)$r['s'];   // suspected coupons the stall admin refunded: already taken out of "collected"
 $selfRows = []; foreach (self_sales($pdo, $date, $date, [$sid], cat_pick_sql('o.category', '', $sid)) as $r) $selfRows[(int)$r['user_id']][$r['pm']] = ($selfRows[(int)$r['user_id']][$r['pm']] ?? 0) + (float)$r['s'];
 foreach ($selfRows as $r) { $sum['oc'] += $r['cash'] ?? 0; $sum['cc'] += $r['cash'] ?? 0; $sum['oo'] += $r['online'] ?? 0; $sum['co'] += $r['online'] ?? 0; }
 
@@ -211,7 +212,7 @@ render_stall_bar($me, $stall, 'usercash');
     </tbody>
     <tfoot><tr class="grand-row"><td colspan="2"><b><?= e(t('common.total')) ?></b></td>
       <?php foreach (UC_NOTES as $n): ?><td class="num"><b><?= $tn[$n] ?></b></td><?php endforeach; ?>
-      <td class="num"><b><?= e(money($tc)) ?></b></td><td class="num"><b><?= e(money($my['cc'])) ?></b></td><td class="num"><b><?= e(money($my['co'])) ?></b></td><td class="num"><b><?= e(money($my['cc'] + $my['co'])) ?></b></td></tr></tfoot>
+      <td class="num"><b><?= e(money($tc)) ?></b></td><td class="num"><b><?= e(money($my['cc'] + ($admRef[$uid] ?? 0))) ?></b></td><td class="num"><b><?= e(money($my['co'])) ?></b></td><td class="num"><b><?= e(money($my['cc'] + $my['co'] + ($admRef[$uid] ?? 0))) ?></b></td></tr></tfoot>
   </table></div>
   <?php endif; ?>
   <table class="rtable" style="margin-top:1rem">
@@ -222,7 +223,7 @@ render_stall_bar($me, $stall, 'usercash');
     </tbody>
     <tfoot><tr class="grand-row"><td><b><?= e(t('common.total')) ?></b></td><td class="num"><b><?= e(money($my['oc'] + $my['oo'])) ?></b></td><td class="num"><b><?= e(money($my['cc'] + $my['co'])) ?></b></td><td><?= uc_diff_badge($my['cc'] + $my['co'] - $my['oc'] - $my['oo']) ?></td></tr></tfoot>
   </table>
-  <p class="muted small"><?= e(t('uc.diff_note')) ?> <?= e(t('uc.refund_note')) ?></p>
+  <p class="muted small"><?= e(t('uc.diff_note')) ?> <?= e(t('uc.refund_note')) ?><?php if (!empty($admRef[$uid])): ?> <b><?= e(t('spr.cash_note', ['amt' => money($admRef[$uid])])) ?></b><?php endif; ?></p>
 </section>
 <?php endif; ?>
 
@@ -235,7 +236,7 @@ render_stall_bar($me, $stall, 'usercash');
           $lastC2 = null; foreach ($users as $u): $i = (int)$u['id']; $o = ($ord[$i]['cash'] ?? 0) + ($ord[$i]['online'] ?? 0); $c = ($coll[$i]['cash'] ?? 0) + ($coll[$i]['online'] ?? 0);
           if ($o == 0 && $c == 0 && !$u['is_active']) continue;
           if ($u['category'] !== $lastC2) { $lastC2 = $u['category']; echo '<tr class="cat-row"><td><b>' . e(cgrp_name($sid, $lastC2, true)) . '</b></td><td class="num"><b>' . e(money($cTot[$lastC2]['o'])) . '</b></td><td class="num"><b>' . e(money($cTot[$lastC2]['c'])) . '</b></td><td>' . uc_diff_badge($cTot[$lastC2]['c'] - $cTot[$lastC2]['o']) . '</td><td></td></tr>'; } ?>
-      <tr class="<?= $uid === $i ? 'row-sel' : '' ?>"><td data-label="<?= e(t('th.username')) ?>"><b><?= e($u['username']) ?></b> <span class="muted small"><?= e($u['name']) ?></span></td>
+      <tr class="<?= $uid === $i ? 'row-sel' : '' ?>"><td data-label="<?= e(t('th.username')) ?>"><b><?= e($u['username']) ?></b> <span class="muted small"><?= e($u['name']) ?></span><?php if (!empty($admRef[$i])): ?><div class="muted small"><?= e(t('spr.cash_note', ['amt' => money($admRef[$i])])) ?></div><?php endif; ?></td>
         <td data-label="<?= e(t('uc.orders_amt')) ?>" class="num"><?= e(money($o)) ?></td><td data-label="<?= e(t('uc.collected')) ?>" class="num"><?= e(money($c)) ?></td>
         <td data-label="<?= e(t('uc.difference')) ?>"><?= uc_diff_badge($c - $o) ?></td>
         <td class="actions"><a class="btn btn-ghost btn-sm" href="<?= e(url('stall/user_cash.php?' . http_build_query(array_filter(['stall' => $me['role'] === 'super_admin' ? $sid : '', 'user' => $i, 'date' => $date !== $today ? $date : ''])))) ?>"><?= e(t('uc.collect')) ?></a></td></tr>

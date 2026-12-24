@@ -15,7 +15,7 @@ foreach ($q->fetchAll() as $r) $rep[(int)$r['stall_id']]['online'] = (float)$r['
 $col = [];   // stall => [cash, online, n]  = collected from users
 $q = $pdo->prepare('SELECT stall_id, COUNT(*) n, SUM(cash_total) cash, SUM(online_amount) online FROM user_collections WHERE entry_date BETWEEN ? AND ? AND user_id IN (SELECT id FROM users WHERE category ' . $inc . ') GROUP BY stall_id'); $q->execute([$from, $to]);
 foreach ($q->fetchAll() as $r) $col[(int)$r['stall_id']] = ['cash' => (float)$r['cash'], 'online' => (float)$r['online'], 'n' => (int)$r['n']];
-$self = self_sales($pdo, $from, $to, [], ' AND o.category ' . $inc);   // self orders of the stall admins: collected by themselves
+$self = admin_money($pdo, $from, $to, [], ' AND o.category ' . $inc);   // self orders of the stall admins: collected by themselves; suspected coupons they refunded: paid out by themselves
 foreach ($self as $r) { $i = (int)$r['stall_id']; $col[$i] ??= ['cash' => 0.0, 'online' => 0.0, 'n' => 0]; $col[$i][$r['pm']] += (float)$r['s']; }
 $dir = direct_totals($pdo, $from, $to);   // direct collection (categories without users): its cash joins "from users", its online joins the online line (only when all categories are shown)
 if ($on) foreach ($dir as $i => $byc) { $dc = 0.0; $do = 0.0; foreach ($byc as $c => $a) { if (!in_array($c, $cset, true)) continue; $dc += $a['cash']; $do += $a['online']; }    if ($dc > 0 || $do > 0) $col[$i] = ['cash' => ($col[$i]['cash'] ?? 0) + $dc, 'online' => ($col[$i]['online'] ?? 0) + $do, 'n' => $col[$i]['n'] ?? 0]; }
