@@ -10,6 +10,7 @@ $today = business_date(); $day = so_date($_GET['date'] ?? '') ?: $today;
 $cats = so_cats($sid); $items = so_items($pdo, $sid, $cats, $day); $book = book_sale_on();
 render_header(t('nav.self_order'), 'selforder');
 render_stall_bar($me, $stall, 'selforder');
+echo so_tabs('sell', $day);
 ?>
 <form method="get" class="card filters">
   <label class="field"><span><?= e(t('selfo.date')) ?></span><input type="date" name="date" value="<?= e($day) ?>" max="<?= e($today) ?>" onchange="if (this.value) this.form.submit()"></label>

@@ -20,11 +20,11 @@ function self_sales(PDO $pdo, string $from, string $to, array $stallIds = [], st
 }
 
 /** Refunds of suspected coupons that a stall admin paid himself (includes/suspect_refund.php), on the date of the COUPON: the order became smaller, so the same money leaves "collected" of the cashier who took it.
- *  Same rows as self_sales() (user_id = that cashier), s is NEGATIVE; [] when there are none. */
+ *  A refund of his own self order is not in it: self_sales() is already smaller. Same rows as self_sales() (user_id = that cashier), s is NEGATIVE; [] when there are none. */
 function admin_refunds(PDO $pdo, string $from, string $to, array $stallIds = [], string $catSql = ''): array {
     static $rdy = null; $rdy ??= schema_has("SHOW TABLES LIKE 'refunds'");
     $adm = $rdy ? stall_admin_ids($pdo) : []; if (!$adm) return [];
-    $st = $pdo->prepare("SELECT o.stall_id, o.user_id, o.category, IF(o.payment_method = 'online', 'online', 'cash') pm, -SUM(r.amount) s FROM refunds r JOIN orders o ON o.id = r.order_id WHERE r.user_id IN (" . implode(',', $adm) . ') AND ' . uc_order_range_sql() . $catSql
+    $st = $pdo->prepare("SELECT o.stall_id, o.user_id, o.category, IF(o.payment_method = 'online', 'online', 'cash') pm, -SUM(r.amount) s FROM refunds r JOIN orders o ON o.id = r.order_id WHERE r.user_id IN (" . implode(',', $adm) . ') AND o.user_id NOT IN (' . implode(',', $adm) . ') AND ' . uc_order_range_sql() . $catSql
         . ' AND o.stall_id IN (' . ($stallIds ? implode(',', array_map('intval', $stallIds)) : 'SELECT id FROM stalls WHERE event_id = ' . (int)ev()) . ') GROUP BY o.stall_id, o.user_id, o.category, pm');
     $st->execute([$from, $to]); return $st->fetchAll();
 }

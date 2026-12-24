@@ -41,7 +41,7 @@
         const code = String(text).trim();
         if (!/^[A-Za-z0-9]{6}$/.test(code)) { $('scanMsg').textContent = t('sales.scan_foreign'); return; }
         done = true; await closeScan();
-        location.href = (window.PAGE?.base || '') + '/user/refund.php?code=' + encodeURIComponent(code);
+        location.href = (window.PAGE?.base || '') + '/' + (window.PAGE?.rfUrl || 'user/refund.php') + '?code=' + encodeURIComponent(code);
       }, () => {});
       $('scanMsg').textContent = t('sales.scan_hold');
       OMS.camFocus(OMS.readerTrack, document.getElementById('reader'));   // auto focus (+ tap to focus)

@@ -17,7 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('stall/suspected_refund.php?' . http_build_query(['day' => $day[0]] + ($sel ? ['cat' => implode(',', $sel)] : [])));
 }
 $keys = spr_keys($pdo, $sid, $day, $sel); $sum = array_sum($keys); $rows = spr_list($pdo, $sid, array_slice(array_keys($keys), 0, 1000));   // the numbers are of all coupons, 1000 cards are shown
-$given = refunds_list($pdo, [$sid], $day[0] === 'all' ? '2000-01-01' : $day[0], $day[0] === 'all' ? business_date() : $day[0], (int)$me['id']);
+$given = array_filter(refunds_list($pdo, [$sid], $day[0] === 'all' ? '2000-01-01' : $day[0], $day[0] === 'all' ? business_date() : $day[0], (int)$me['id']), fn($r) => (int)$r['order_user'] !== (int)$me['id']);   // refunds of his own self orders are on the Self order page
 render_header(t('nav.susp_refund'), 'susref');
 render_stall_bar($me, $stall, 'susref');
 ?>

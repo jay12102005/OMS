@@ -1759,6 +1759,8 @@ return [
     'selfo.list' => 'Self orders',
     'selfo.none' => 'No self orders on this date.',
     'selfo.note' => 'A self order counts as delivered at once. Its money counts as already collected by you.',
+    'selfo.rf_note' => 'Scan or type the code of one of your own self orders (any date), or press Refund in My Orders. Choose the quantity and give the money back. The refund counts on the date of the order. Only cash orders can be refunded.',
+    'selfo.rf_back' => 'Put the packets back in the stock of the date of the order',
     'selfo.cash_row' => 'Stall admin self order',
     'selfo.cash_note' => 'money already with the stall admin',
     'fa.old_note' => 'This stock is given for {date}. It is sold on the Self order page of the stall admin with the same date.',

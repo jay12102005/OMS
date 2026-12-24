@@ -71,7 +71,7 @@ function refund_check_locked(array $lines, array $do, array $locked): void {
 
 /** Gives the refund. $qtys: order_item_id => packets. Returns ['total' => amount, 'packets' => n, 'order' => code]. Throws RuntimeException with a message for the user. */
 /** $by = the stall admin who gives the refund of a SUSPECTED coupon himself (includes/suspect_refund.php): any date, only packets that were never given; booked on him, not on the cashier ($me). */
-function do_refund(PDO $pdo, array $me, string $code, array $qtys, bool $stockBack, ?array $by = null): array {
+function do_refund(PDO $pdo, array $me, string $code, array $qtys, bool $stockBack, ?array $by = null, bool $anyDay = false): array {   // $anyDay = a self order of the stall admin (stall/self_refund.php): orders of earlier days too
     $pdo->beginTransaction();
     try {
         $o = refund_find_order($pdo, (int)$me['id'], $code, true);
@@ -79,7 +79,7 @@ function do_refund(PDO $pdo, array $me, string $code, array $qtys, bool $stockBa
         if ((!$by && !user_refund_ok((int)$me['id'])) || $o['payment_method'] !== 'cash') throw new RuntimeException(t('rf.err_online'));
         $grp = refund_group_orders($pdo, $o, true);   // a combined order: all its parts are refunded together
         $ordById = array_column($grp, null, 'id'); $vis = (string)$grp[0]['order_code'];   // the code the customer holds is the first part
-        if (!$by) foreach ($grp as $go) if (!refund_order_open($go)) throw new RuntimeException(t('rf.err_old'));
+        if (!$by && !$anyDay) foreach ($grp as $go) if (!refund_order_open($go)) throw new RuntimeException(t('rf.err_old'));
         $lines = array_column(refund_group_lines($pdo, $grp, true), null, 'id');
         $do = [];
         foreach ($qtys as $id => $q) {
@@ -93,6 +93,8 @@ function do_refund(PDO $pdo, array $me, string $code, array $qtys, bool $stockBa
         if (!$do) throw new RuntimeException(t('rf.err_none'));
         refund_check_locked($lines, $do, refund_locked($pdo, array_keys($lines)));   // what Serving has delivered is final
 
+        // a self order of an earlier day: these items start from 0 every day, so the packets go back to the stock of THAT day (so_day_stock()), never into today's stall stock
+        $noStk = ($anyDay && carry_ready() && !refund_order_open($grp[0])) ? array_flip(array_map('intval', $pdo->query('SELECT id FROM items WHERE carry_forward = 0 AND id IN (' . implode(',', array_map(fn($i) => (int)$lines[$i]['item_id'], array_keys($do))) . ')')->fetchAll(PDO::FETCH_COLUMN))) : [];
         $total = 0.0; $packets = 0; $packTotal = 0.0; $perOrder = [];
         $delRows = $pdo->prepare('SELECT d.id, d.qty, u.stall_id FROM deliveries d LEFT JOIN users u ON u.id = d.delivered_by WHERE d.order_item_id = ? ORDER BY d.id DESC');
         $delDel = $pdo->prepare('DELETE FROM deliveries WHERE id = ?'); $delUp = $pdo->prepare('UPDATE deliveries SET qty = qty - ? WHERE id = ?');
@@ -108,7 +110,7 @@ function do_refund(PDO $pdo, array $me, string $code, array $qtys, bool $stockBa
                     if ($rem < 1) break;
                     $take = min($rem, (int)$d['qty']);
                     if ($take === (int)$d['qty']) $delDel->execute([(int)$d['id']]); else $delUp->execute([$take, (int)$d['id']]);
-                    if ($stockBack && $d['stall_id'] !== null) $stk->execute([(int)$L['item_id'], (int)$d['stall_id'], $take]);
+                    if ($stockBack && $d['stall_id'] !== null && !isset($noStk[(int)$L['item_id']])) $stk->execute([(int)$L['item_id'], (int)$d['stall_id'], $take]);
                     $rem -= $take;
                 }
                 if ($rem > 0) throw new RuntimeException(t('api.server'));   // deliveries do not add up: never happens, refuse instead of guessing
@@ -138,7 +140,7 @@ function refunds_list(PDO $pdo, array $stallIds, string $from, string $to, int $
     $stallIds = array_values(array_unique(array_map('intval', $stallIds)));
     if (!$stallIds) return [];
     $H = (int)DAY_ROLLOVER_HOUR;
-    $sql = 'SELECT r.*, u.username, s.name AS stall_name FROM refunds r JOIN users u ON u.id = r.user_id JOIN stalls s ON s.id = r.stall_id LEFT JOIN orders ro ON ro.id = r.order_id
+    $sql = 'SELECT r.*, u.username, s.name AS stall_name, ro.user_id AS order_user FROM refunds r JOIN users u ON u.id = r.user_id JOIN stalls s ON s.id = r.stall_id LEFT JOIN orders ro ON ro.id = r.order_id
             WHERE r.stall_id IN (' . implode(',', array_fill(0, count($stallIds), '?')) . ") AND r.refunded_at >= DATE_ADD(?, INTERVAL $H HOUR) AND r.refunded_at < DATE_ADD(?, INTERVAL " . (24 + $H) . ' HOUR)'
          . ($userId ? ' AND r.user_id = ?' : cat_exact_sql('COALESCE(ro.category, u.category)', $cat)) . ' ORDER BY r.id DESC LIMIT 500';
     try { $st = $pdo->prepare($sql); $st->execute(array_merge($stallIds, [$from, $to], $userId ? [$userId] : [])); return $st->fetchAll(); }

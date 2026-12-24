@@ -24,8 +24,8 @@ function so_net(PDO $pdo, int $sid, array $ids, string $d1, string $d2): array {
     if (dst_ready()) $add("SELECT item_id, SUM(qty) FROM stall_direct_stock WHERE stall_id = ? AND created_at >= ? AND created_at < ? AND item_id IN ($in) GROUP BY item_id", [$sid, $f, $t], 1);
     // a delivery takes from the stock of the stall of the person who gave it
     $add("SELECT oi.item_id, SUM(d.qty) FROM deliveries d JOIN order_items oi ON oi.id = d.order_item_id JOIN users u ON u.id = d.delivered_by WHERE u.stall_id = ? AND d.delivered_at >= ? AND d.delivered_at < ? AND oi.item_id IN ($in) GROUP BY oi.item_id", [$sid, $f, $t], -1);
-    // refunded after delivery and not put back: gone, although the delivery row is gone too
-    if (schema_has("SHOW TABLES LIKE 'refunds'")) $add("SELECT item_id, SUM(qty_delivered) FROM refunds WHERE stall_id = ? AND stock_back = 0 AND refunded_at >= ? AND refunded_at < ? AND item_id IN ($in) GROUP BY item_id", [$sid, $f, $t], -1);
+    // refunded after delivery and not put back: gone on the day of the order, although the delivery row is gone too
+    if (schema_has("SHOW TABLES LIKE 'refunds'")) $add("SELECT r.item_id, SUM(r.qty_delivered) FROM refunds r JOIN orders o ON o.id = r.order_id WHERE r.stall_id = ? AND r.stock_back = 0 AND o.created_at >= ? AND o.created_at < ? AND r.item_id IN ($in) GROUP BY r.item_id", [$sid, $f, $t], -1);
     if (schema_has("SHOW TABLES LIKE 'stock_return_items'")) $add("SELECT x.item_id, SUM(x.qty) FROM stock_return_items x JOIN stock_returns r ON r.id = x.return_id WHERE r.stall_id = ? AND r.created_at >= ? AND r.created_at < ? AND x.item_id IN ($in) GROUP BY x.item_id", [$sid, $f, $t], -1);
     if (dmg_ready()) $add("SELECT x.item_id, SUM(x.qty) FROM damage_return_items x JOIN damage_returns r ON r.id = x.return_id WHERE r.stall_id = ? AND r.status <> 'rejected' AND r.created_at >= ? AND r.created_at < ? AND x.item_id IN ($in) GROUP BY x.item_id", [$sid, $f, $t], -1);
     if (bhet_ready()) $add("SELECT x.item_id, SUM(x.qty) FROM bhet_items x JOIN bhet_records r ON r.id = x.bhet_id WHERE r.stall_id = ? AND r.created_at >= ? AND r.created_at < ? AND x.item_id IN ($in) GROUP BY x.item_id", [$sid, $f, $t], -1);
@@ -157,6 +157,24 @@ function so_receipt(PDO $pdo, int $oid): array {
     if ((int)($o['group'] ?? 0) > 0) foreach (fetch_orders($pdo, 'o.group_id = ? AND o.id <> ?', [$oid, $oid], 'o.id', 10) as $x) { $o['items'] = array_merge($o['items'], $x['items']); $o['coupons'] = array_merge($o['coupons'] ?? [], $x['coupons'] ?? []); foreach (['total_qty', 'total_amount', 'total_weight'] as $f) if (isset($o[$f])) $o[$f] += $x[$f] ?? 0; }
     return $o;
 }
+/** Self order | My Orders | Refund: the three pages of the stall admin */
+function so_tabs(string $on, string $day): string {
+    $d = $day !== '' && $day !== business_date() ? $day : ''; $h = '';   // the picked date goes along
+    foreach (['sell' => ['stall/self_order.php' . ($d ? '?date=' . $d : ''), t('nav.self_order')], 'orders' => ['stall/self_orders.php' . ($d ? '?day=' . $d : ''), t('myo.title')], 'refund' => ['stall/self_refund.php', t('nav.refund')]] as $k => [$u, $l])
+        $h .= '<a href="' . e(url($u)) . '" class="' . ($k === $on ? 'on' : '') . '">' . e($l) . '</a>';
+    return '<nav class="cat-tabs">' . $h . '</nav>';
+}
+/** the stall admin's own self orders of one day, newest first; a cart of several categories is ONE order */
+function so_my_orders(PDO $pdo, array $me, int $sid, string $day): array {
+    [$f, $t] = day_window($day); $out = [];
+    foreach (array_reverse(fetch_orders($pdo, 'o.stall_id = ? AND o.user_id = ? AND o.created_at >= ? AND o.created_at < ?', [$sid, (int)$me['id'], $f, $t], 'o.id DESC', 1000)) as $o) {
+        $k = $o['group'] ?: $o['id'];
+        if (!isset($out[$k])) { $out[$k] = $o; continue; }
+        $out[$k]['items'] = array_merge($out[$k]['items'], $o['items']); $out[$k]['coupons'] = array_merge($out[$k]['coupons'], $o['coupons']);
+        foreach (['total_qty', 'total_amount', 'total_weight', 'refunded'] as $x) $out[$k][$x] += $o[$x];
+    }
+    return array_values(array_reverse($out));
+}
 /** the self orders of the stall on one day (table under the page) */
 function so_list_html(PDO $pdo, int $sid, string $day): string {
     [$f, $t] = day_window($day);
@@ -166,7 +184,7 @@ function so_list_html(PDO $pdo, int $sid, string $day): string {
     foreach ($rows as $o) {
         $sum += (float)$o['total_amount'];
         $h .= '<tr><td data-label="' . e(t('rf.order')) . '"><b class="mono">' . e($codes[$o['group']] ?? $o['code']) . '</b> <span class="muted small">' . e($o['created_label']) . '</span></td><td data-label="' . e(t('th.item')) . '">' . e(implode(', ', array_map(fn($l) => $l['name'] . ' × ' . (int)$l['qty'], $o['items'])))
-            . '</td><td data-label="' . e(t('sum.payment')) . '">' . e(t('pay.' . $o['payment'])) . '</td><td data-label="' . e(t('sum.total_amount')) . '" class="num">' . e(money((float)$o['total_amount'])) . '</td></tr>';
+            . ($o['refunded'] > 0 ? ' <span class="badge b-refund">' . e(t('rf.refunded_so_far', ['amt' => money($o['refunded'])])) . '</span>' : '') . '</td><td data-label="' . e(t('sum.payment')) . '">' . e(t('pay.' . $o['payment'])) . '</td><td data-label="' . e(t('sum.total_amount')) . '" class="num">' . e(money((float)$o['total_amount'])) . '</td></tr>';
     }
     return '<div class="st-wrap"><table class="rtable"><thead><tr><th>' . e(t('rf.order')) . '</th><th>' . e(t('th.item')) . '</th><th>' . e(t('sum.payment')) . '</th><th class="num">' . e(t('sum.total_amount')) . '</th></tr></thead><tbody>' . $h
         . '</tbody><tfoot><tr class="grand-row"><td colspan="3"><b>' . e(t('common.total')) . '</b></td><td class="num"><b>' . e(money($sum)) . '</b></td></tr></tfoot></table></div>';
