@@ -77,7 +77,9 @@ function suspect_scope_sql(array $me, ?array &$par): string {
     if (suspect_all()) { $par[] = (int)ev(); return 'o.event_id = ?'; }
     $par[] = (int)$me['id']; return 'o.user_id = ?';
 }
-/** the suspected orders a Coupon Cashier sees: [order rows + 'lines']  (only his own, or the orders of every stall when suspect_all is ON) */
+/** SQL: the coupon an order (alias $a) belongs to. A cart of several categories is saved as one order per category, but the customer holds ONE coupon (the code of the first part) */
+function suspect_key_sql(string $a = 'o'): string { require_once __DIR__ . '/orders.php'; return ogrp_ready() ? "COALESCE($a.group_id, $a.id)" : "$a.id"; }
+/** the suspected COUPONS a Coupon Cashier sees, one row per coupon with the printed code: [order rows + 'lines']  (only his own, or the orders of every stall when suspect_all is ON) */
 function suspect_list(PDO $pdo, array $me, ?array $day = null): array {
     if (!suspect_on()) return [];
     require_once __DIR__ . '/orders.php';   // ogrp_ready()
@@ -88,21 +90,26 @@ function suspect_list(PDO $pdo, array $me, ?array $day = null): array {
     $lq = $pdo->query("SELECT order_id, item_name, qty, delivered_qty FROM order_items WHERE order_id IN ($in) ORDER BY id")->fetchAll();
     $by = []; foreach ($lq as $l) $by[(int)$l['order_id']][] = $l;
     foreach ($rows as &$r) $r['lines'] = $by[(int)$r['id']] ?? []; unset($r);
-    // a combined coupon is saved as one order per category: show the WHOLE coupon (the other parts' items too), like the Refund page does
+    // a combined coupon is saved as one order per category: show the WHOLE coupon ONCE (the items and the total of all its parts, the printed code), like the Refund page does
     $gids = array_values(array_unique(array_filter(array_map(fn($r) => (int)($r['group_id'] ?? 0), $rows))));
     if ($gids) {
         $gq = $pdo->query('SELECT o.group_id, o.user_id, o.id AS oid, oi.item_name, oi.qty, oi.delivered_qty FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.group_id IN (' . implode(',', $gids) . ') ORDER BY o.id, oi.id')->fetchAll();
         $gl = []; foreach ($gq as $l) $gl[(int)$l['group_id'] . '-' . (int)$l['user_id']][] = $l;
-        foreach ($rows as &$r) {
-            if (empty($r['group_id'])) continue;
-            foreach ($gl[(int)$r['group_id'] . '-' . (int)$r['uid0']] ?? [] as $l) if ((int)$l['oid'] !== (int)$r['id']) { $l['other'] = 1; $r['lines'][] = $l; }
-        } unset($r);
+        $code = []; $sum = []; $one = [];
+        foreach ($pdo->query('SELECT id, group_id, order_code, total_amount FROM orders WHERE group_id IN (' . implode(',', $gids) . ')')->fetchAll() as $x) { $g = (int)$x['group_id']; if ((int)$x['id'] === $g) $code[$g] = $x['order_code']; $sum[$g] = ($sum[$g] ?? 0) + (float)$x['total_amount']; }
+        foreach ($rows as $r) {
+            $g = (int)($r['group_id'] ?? 0); $k = $g ?: (int)$r['id'];
+            if (isset($one[$k])) continue;   // another part of the same coupon
+            if ($g) { $r['lines'] = $gl[$g . '-' . (int)$r['uid0']] ?? $r['lines']; $r['order_code'] = $code[$g] ?? $r['order_code']; $r['total_amount'] = $sum[$g] ?? $r['total_amount']; }
+            $one[$k] = $r;
+        }
+        $rows = array_values($one);
     }
     return $rows;
 }
 function suspect_count(PDO $pdo, array $me): int {
     if (!suspect_on()) return 0;
-    $sql = 'SELECT COUNT(*) FROM orders o WHERE ' . suspect_scope_sql($me, $par) . ' AND ' . suspect_is_sql('o');
+    $sql = 'SELECT COUNT(DISTINCT ' . suspect_key_sql('o') . ') FROM orders o WHERE ' . suspect_scope_sql($me, $par) . ' AND ' . suspect_is_sql('o');
     $q = $pdo->prepare($sql); $q->execute($par); return (int)$q->fetchColumn();
 }
 /** the order is suspected and the cashier may see it */
@@ -111,14 +118,19 @@ function suspect_find(PDO $pdo, array $me, int $orderId): ?array {
     $q = $pdo->prepare($sql); $q->execute($par); $r = $q->fetch();
     return $r ?: null;
 }
-/** Revert: the order becomes a normal order again and holds its packets again - only when the stall still has them. Throws RuntimeException. */
+/** Revert: the whole coupon (every suspected part of it) becomes a normal order again and holds its packets again - only when the stall still has them. Throws RuntimeException. */
 function suspect_revert(PDO $pdo, array $me, int $orderId): void {
     $pdo->beginTransaction();
     try {
         $o = suspect_find($pdo, $me, $orderId);
         if (!$o) throw new RuntimeException(t('susp.err_nf'));
-        $q = $pdo->prepare('SELECT item_id, item_name, SUM(qty - delivered_qty) rest FROM order_items WHERE order_id = ? AND delivered_qty < qty GROUP BY item_id, item_name'); $q->execute([$orderId]);
-        $lines = $q->fetchAll();
+        $oids = [$orderId];
+        if (!empty($o['group_id'])) {   // the other parts of the same coupon that are suspected too
+            $q = $pdo->prepare('SELECT o.id FROM orders o WHERE o.group_id = ? AND o.user_id = ? AND o.stall_id = ? AND ' . suspect_is_sql('o')); $q->execute([(int)$o['group_id'], (int)$o['user_id'], (int)$o['stall_id']]);
+            $oids = array_values(array_unique(array_merge($oids, array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN)))));
+        }
+        $oin = implode(',', $oids);
+        $lines = $pdo->query("SELECT item_id, MAX(item_name) item_name, SUM(qty - delivered_qty) rest FROM order_items WHERE order_id IN ($oin) AND delivered_qty < qty GROUP BY item_id")->fetchAll();
         $ids = array_map(fn($l) => (int)$l['item_id'], $lines);
         if ($ids) {
             $ph = implode(',', array_fill(0, count($ids), '?'));
@@ -131,7 +143,7 @@ function suspect_revert(PDO $pdo, array $me, int $orderId): void {
             $left = max(0, $stock - $held);
             if ((int)$l['rest'] > $left) throw new RuntimeException(t('susp.err_stock', ['name' => $l['item_name'], 'need' => (int)$l['rest'], 'n' => $left]));
         }
-        $pdo->prepare('UPDATE orders SET suspect_off = 1, suspect_off_at = NOW(), suspect_off_by = ? WHERE id = ?')->execute([(int)$me['id'], $orderId]);
+        $pdo->prepare('UPDATE orders SET suspect_off = 1, suspect_off_at = NOW(), suspect_off_by = ? WHERE id IN (' . $oin . ')')->execute([(int)$me['id']]);
         $pdo->commit();
     } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
 }

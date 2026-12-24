@@ -4,12 +4,12 @@
  * In $where use only the aliases `o` (orders) and `u` (users); values always go through $params.
  */
 /** SQL condition (alias o) for orders that contain at least one item assigned to the seller; $pendingOnly: only items not fully delivered. Params: [sellerId] */
-function seller_scope_sql(bool $pendingOnly = false): string {
+function seller_scope_sql(bool $pendingOnly = false, bool $suspected = false): string {   // $suspected: only the suspected orders instead of leaving them out
     // order_items.is_open (generated: delivered_qty < qty, indexed) makes the "pending" list fast however many old orders exist; falls back if the column is not there yet
     // the sellers of an item are the ones chosen for the day the order was taken (see eff_seller_sql)
     // pending list: start from the few open lines (indexed), not from every order of the event
     $open = $pendingOnly && order_items_has_is_open() ? ' AND o.id IN (SELECT ox.order_id FROM order_items ox WHERE ox.is_open = 1)' : '';
-    return order_event_sql('o') . $open . suspect_not_order_sql('o') . ' AND EXISTS (SELECT 1 FROM (SELECT ? AS sid) p JOIN order_items sx ON sx.order_id = o.id WHERE ' . eff_seller_sql('sx.item_id', biz_day_sql('o.created_at'), 'p.sid') . seller_stall_sql('o.stall_id', 'p.sid')
+    return order_event_sql('o') . $open . ($suspected ? ' AND ' . suspect_is_sql('o') : suspect_not_order_sql('o')) . ' AND EXISTS (SELECT 1 FROM (SELECT ? AS sid) p JOIN order_items sx ON sx.order_id = o.id WHERE ' . eff_seller_sql('sx.item_id', biz_day_sql('o.created_at'), 'p.sid') . seller_stall_sql('o.stall_id', 'p.sid')
          . ($pendingOnly ? (order_items_has_is_open() ? ' AND sx.is_open = 1' : ' AND sx.delivered_qty < sx.qty') : '') . ')';
 }
 /** The same rule as seller_scope_sql() for the orders of ONE business day (the counter's lists): the items this seller has on that day are looked up once,

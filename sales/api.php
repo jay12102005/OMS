@@ -49,6 +49,11 @@ try {
             $all = fetch_orders($pdo, 'LOWER(CONVERT(o.order_code USING utf8mb4)) = LOWER(?) AND ' . seller_scope_sql(), [$code, $me['id']], 'o.id', 2, (int)$me['id']);
             if (count($all) === 1) $o = $all;
         }
+        // this part is given, but another part of the same coupon with items of this counter waits and is suspected: say that, not "already delivered"
+        if ($o && $o[0]['group'] > 0 && $o[0]['status'] === 'delivered' && suspect_on()) {
+            $sq = $pdo->prepare('SELECT 1 FROM orders o WHERE o.group_id = ? AND ' . seller_scope_sql(true, true) . ' LIMIT 1'); $sq->execute([$o[0]['group'], $me['id']]);
+            if ($sq->fetchColumn()) throw new RuntimeException(t('susp.seller_blocked', ['t' => suspect_limit_label()]));
+        }
         if (!$o && suspect_on()) {   // a suspected coupon: the seller must not give the items (the cashier reverts it first)
             $sq = $pdo->prepare('SELECT 1 FROM orders o WHERE ' . order_code_group_sql() . ' AND ' . suspect_is_sql('o') . ' LIMIT 1'); $sq->execute([$code, $code]);
             if ($sq->fetchColumn()) throw new RuntimeException(t('susp.seller_blocked', ['t' => suspect_limit_label()]));
