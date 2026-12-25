@@ -57,13 +57,13 @@ function pl_data(PDO $pdo, string $from, string $to, string $mode = 'sales', int
         WHERE o.stall_id IN ($in)" . ($item > 0 ? ' AND oi.item_id = ' . (int)$item : '') . " AND " . $day('d.delivered_at') . ' GROUP BY oi.item_id, cn ORDER BY (cn = \'\') DESC, cn');
     try { $dq->execute([$from, $to]); $dsc = $dq->fetchAll(); } catch (Throwable $e) { /* discount columns not created */ }
     // DIRECT expense: the stock items that are defined for an item (stock_item_links) go down by themselves when that item is sold (stock_item_use): pieces x the price of the stock item.
-    // With one item chosen only the stock items used for THAT item count.
+    // With one item chosen only the stock items used for THAT item count. Read per item: the items that are not in the report (no cost price / production count) are left out below.
+    $use = []; $cpl = []; $hide = [];
     try {
-        $uq = $pdo->prepare('SELECT s.id, s.name, s.price, SUM(u.qty) q FROM stock_item_use u JOIN order_items oi ON oi.id = u.order_item_id JOIN orders o ON o.id = oi.order_id JOIN items s ON s.id = u.stock_item_id
-            WHERE o.stall_id IN (' . $in . ')' . ($item > 0 ? ' AND oi.item_id = ' . (int)$item : '') . ' AND ' . $day('o.created_at') . ' GROUP BY s.id, s.name, s.price ORDER BY s.name');
+        $uq = $pdo->prepare('SELECT oi.item_id, s.id, s.name, s.price, SUM(u.qty) q FROM stock_item_use u JOIN order_items oi ON oi.id = u.order_item_id JOIN orders o ON o.id = oi.order_id JOIN items s ON s.id = u.stock_item_id
+            WHERE o.stall_id IN (' . $in . ')' . ($item > 0 ? ' AND oi.item_id = ' . (int)$item : '') . ' AND ' . $day('o.created_at') . ' GROUP BY oi.item_id, s.id, s.name, s.price ORDER BY s.name, s.id');
         $uq->execute([$from, $to]);
-        foreach ($uq->fetchAll() as $r) $out['direct'][] = ['id' => (int)$r['id'], 'name' => $r['name'], 'qty' => (int)$r['q'], 'price' => (float)$r['price'], 'amt' => round((int)$r['q'] * (float)$r['price'], 2)];
-        $out['direct_total'] = round(array_sum(array_column($out['direct'], 'amt')), 2);
+        $use = $uq->fetchAll();
     } catch (Throwable $e) { /* stock-for-item tables not created */ }
     // INDIRECT expense (not part of the grand total): stock items given with the orders (by the day of the order): quantity x the price of the stock item
     if ($item === 0 && function_exists('og_ready') && og_ready()) {
@@ -87,12 +87,11 @@ function pl_data(PDO $pdo, string $from, string $to, string $mode = 'sales', int
             foreach ($cq->fetchAll() as $r) {
                 $its = $links[(int)$r['cid']] ?? []; $camt = (int)$r['q'] * (float)$r['pr'];
                 $row = ['name' => (string)$r['nm'], 'qty' => (int)$r['q'], 'price' => (float)$r['pr'], 'amt' => round($camt, 2)];
-                if ($its) { if ($item === 0) $out['cdirect'][] = $row; elseif (in_array($item, $its, true)) { $row['amt'] = round($camt / count($its), 2); $out['cdirect'][] = $row; } }
+                if ($its) $cpl[] = [$row, $camt, $its];   // shared between its items, below
                 elseif ($item === 0) $out['coupons'][] = $row;
             }
         } catch (Throwable $e) { /* coupon tables not created */ }
         $out['coupons_total'] = round(array_sum(array_column($out['coupons'], 'amt')), 2);
-        $out['cdirect_total'] = round(array_sum(array_column($out['cdirect'], 'amt')), 2);
     }
     // the items in BARCODE sequence (natural order: MA2 before MA10; an item without a barcode comes last, by id); the barcode is shown in front of the name
     $bc = function_exists('barcode_ready') && barcode_ready();
@@ -111,6 +110,7 @@ function pl_data(PDO $pdo, string $from, string $to, string $mode = 'sales', int
         if ((int)$i['is_active'] !== 1 && $tq === 0) continue;
         $hasB = ($basis === 'actual' ? $i['actual_price'] : $i['cost_price']) !== null;   // the report shows only the items that have the price it is seen on (cost price / actual price)
         if ($hasB) $out['choices'][] = ['id' => $id, 'name' => $i['name']];
+        if (!$hasB || ($onlyProd && $i['pl_production'] === null)) $hide[$id] = true;   // not in the report: its discounts and direct expenses are not taken off either
         if ($item > 0 && $id !== $item) continue;
         $prod = $i['pl_production'] !== null ? (int)$i['pl_production'] : null; $sp = $i['pl_sponsor'] !== null ? (float)$i['pl_sponsor'] : null; $pr = $i['pl_pred'] !== null ? (float)$i['pl_pred'] : null;
         $show = (int)$i['pl_pred_show'] === 1;
@@ -127,6 +127,17 @@ function pl_data(PDO $pdo, string $from, string $to, string $mode = 'sales', int
         $out['sub'] += $amount; $out['sponsor'] += $spShare; $out['pred'] += $prShare; if ($show) $out['has_pred'] = true;
     }
     foreach (['sub', 'sponsor', 'pred'] as $k) $out[$k] = round($out[$k], 2);
+    foreach ($use as $r) {   // direct expense: one row per stock item
+        if (isset($hide[(int)$r['item_id']])) continue; $k = (int)$r['id'];
+        $out['direct'][$k] ??= ['id' => $k, 'name' => $r['name'], 'qty' => 0, 'price' => (float)$r['price'], 'amt' => 0.0];
+        $out['direct'][$k]['qty'] += (int)$r['q']; $out['direct'][$k]['amt'] = round($out['direct'][$k]['qty'] * (float)$r['price'], 2);
+    }
+    $out['direct'] = array_values($out['direct']); $out['direct_total'] = round(array_sum(array_column($out['direct'], 'amt')), 2);
+    foreach ($cpl as [$row, $camt, $its]) {   // free coupon with items: only the shares of the items of the report
+        $n = count(array_filter($its, fn($x) => !isset($hide[$x]) && ($item === 0 || $x === $item))); if ($n < 1) continue;
+        $row['amt'] = round($camt * $n / count($its), 2); $out['cdirect'][] = $row;
+    }
+    $out['cdirect_total'] = round(array_sum(array_column($out['cdirect'], 'amt')), 2);
     $listed = array_flip(array_column($out['items'], 'id')); $by = [];   // one discount line per combo name ('' = the item discount)
     foreach ($dsc as $r) { if (!isset($listed[(int)$r['item_id']])) continue; $k = mb_strtolower(trim((string)$r['cn']), 'UTF-8'); $by[$k] ??= ['name' => (string)$r['cn'], 'amt' => 0.0]; $by[$k]['amt'] += (float)$r['dsc']; }
     foreach ($by as $x) if (($x['amt'] = round($x['amt'], 2)) > 0) $out['disc'][] = $x;
