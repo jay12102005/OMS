@@ -51,11 +51,11 @@ function pl_data(PDO $pdo, string $from, string $to, string $mode = 'sales', int
     $q->execute([$from, $to]);
     $sold = []; $amt = [];
     foreach ($q->fetchAll() as $r) { $k = (int)$r['item_id']; $sold[$k][(int)$r['sid']] = (int)$r['q']; $amt[$k] = ($amt[$k] ?? 0.0) + (float)$r['amt']; }
-    // discounts (item discount + every combo) of the pieces sold: one line per combo name
-    $dq = $pdo->prepare("SELECT COALESCE(NULLIF(oi.combo_name, ''), '') cn, SUM(d.qty * ($lst - $net)) dsc FROM deliveries d JOIN order_items oi ON oi.id = d.order_item_id JOIN orders o ON o.id = oi.order_id
-        WHERE o.stall_id IN ($in)" . ($item > 0 ? ' AND oi.item_id = ' . (int)$item : '') . " AND " . $day('d.delivered_at') . ' GROUP BY cn HAVING dsc > 0 ORDER BY (cn = \'\') DESC, cn');
-    try { $dq->execute([$from, $to]); foreach ($dq->fetchAll() as $r) $out['disc'][] = ['name' => (string)$r['cn'], 'amt' => round((float)$r['dsc'], 2)]; } catch (Throwable $e) { /* discount columns not created */ }
-    $out['disc_total'] = round(array_sum(array_column($out['disc'], 'amt')), 2);
+    // discounts (item discount + every combo) of the pieces sold, per item: only those of the items that are LISTED are taken off (added up below, when the list is known)
+    $dsc = [];
+    $dq = $pdo->prepare("SELECT oi.item_id, COALESCE(NULLIF(oi.combo_name, ''), '') cn, SUM(d.qty * ($lst - $net)) dsc FROM deliveries d JOIN order_items oi ON oi.id = d.order_item_id JOIN orders o ON o.id = oi.order_id
+        WHERE o.stall_id IN ($in)" . ($item > 0 ? ' AND oi.item_id = ' . (int)$item : '') . " AND " . $day('d.delivered_at') . ' GROUP BY oi.item_id, cn ORDER BY (cn = \'\') DESC, cn');
+    try { $dq->execute([$from, $to]); $dsc = $dq->fetchAll(); } catch (Throwable $e) { /* discount columns not created */ }
     // DIRECT expense: the stock items that are defined for an item (stock_item_links) go down by themselves when that item is sold (stock_item_use): pieces x the price of the stock item.
     // With one item chosen only the stock items used for THAT item count.
     try {
@@ -127,6 +127,10 @@ function pl_data(PDO $pdo, string $from, string $to, string $mode = 'sales', int
         $out['sub'] += $amount; $out['sponsor'] += $spShare; $out['pred'] += $prShare; if ($show) $out['has_pred'] = true;
     }
     foreach (['sub', 'sponsor', 'pred'] as $k) $out[$k] = round($out[$k], 2);
+    $listed = array_flip(array_column($out['items'], 'id')); $by = [];   // one discount line per combo name ('' = the item discount)
+    foreach ($dsc as $r) { if (!isset($listed[(int)$r['item_id']])) continue; $k = mb_strtolower(trim((string)$r['cn']), 'UTF-8'); $by[$k] ??= ['name' => (string)$r['cn'], 'amt' => 0.0]; $by[$k]['amt'] += (float)$r['dsc']; }
+    foreach ($by as $x) if (($x['amt'] = round($x['amt'], 2)) > 0) $out['disc'][] = $x;
+    $out['disc_total'] = round(array_sum(array_column($out['disc'], 'amt')), 2);
     $out['total'] = round($out['sub'] + $out['sponsor'] + $out['pred'], 2);
     $out['grand'] = round($out['total'] - $out['disc_total'] - $out['direct_total'] - $out['cdirect_total'], 2);   // indirect expenses (stock items given, free coupons) are shown below it and not taken off
     return $out;
