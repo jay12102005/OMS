@@ -13,12 +13,17 @@
   const rids = {};                         // delivery whose answer was lost: the next press is the SAME delivery
   const draft = {};                       // item_id -> quantity typed by the sales person
 
+  // the short name of THIS phone, saved with every delivery (so two phones with one login can be told apart)
+  const DEV = (() => { let d = ''; try { d = localStorage.getItem('oms_dev') || ''; } catch (e) {} if (!/^[A-Z0-9]{4}$/.test(d)) { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; d = ''; for (let i = 0; i < 4; i++) d += c[Math.floor(Math.random() * c.length)]; try { localStorage.setItem('oms_dev', d); } catch (e) {} } return d; })();
+  let openHow = 'code';                   // how the order on the Scan page was opened: scan (camera / scanner) or code (typed)
+  const viaTxt = d => [d.via ? t('sales.via_' + d.via) : '', d.dev].filter(Boolean).map(x => ' · ' + esc(x)).join('');
+
   const badge = {pending: 'b-amber', partial: 'b-blue', delivered: 'b-green'};
 
   function card(o, bar) {
     const bc = badge[o.status], bl = t('status.' + o.status);
     const rows = o.items.map(it => {
-      const dl = it.deliveries.map(d => `<div class="dlog">✔ ${d.qty} × <b>${esc(d.by)}</b><span class="dt"> · ${esc(d.at)}</span></div>`).join('');
+      const dl = it.deliveries.map(d => `<div class="dlog">✔ ${d.qty} × <b>${esc(d.by)}</b><span class="dt"> · ${esc(d.at)}${viaTxt(d)}</span></div>`).join('');
       const val = Math.min(draft[it.id] ?? it.pending, it.pending);
       const act = it.pending > 0
         ? `<div class="deliver">
@@ -133,7 +138,7 @@
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-deliver]');
     if (!b || b.disabled) return;
-    const inList = listEl.contains(b), cardEl = b.closest('.order-card');
+    const how = openHow, inList = listEl.contains(b), cardEl = b.closest('.order-card');
     if (inList && Date.now() < settleUntil) return;   // the cards just moved: this tap was meant for another coupon
     const id = b.dataset.deliver;
     const inp = b.closest('.deliver').querySelector('input[data-qty]');
@@ -144,7 +149,7 @@
     if (!await askDeliver(cardEl.dataset.code, b.closest('tr').querySelector('.c-item b').textContent, qty)) { delivering--; b.disabled = false; return; }
     const key = id + '|' + qty + '|' + max, rid = rids[key] = rids[key] || newRid();
     try {
-      const r = await postSafe(`${API}?action=deliver`, {item_id: +id, qty, rid, src: inList ? 'list' : 'scan'});
+      const r = await postSafe(`${API}?action=deliver`, {item_id: +id, qty, rid, src: inList ? 'list' : 'scan', how: inList ? 'list' : how, dev: DEV});
       delete rids[key];
       delete draft[id];
       toast(t('sales.delivered_toast', {n: qty}), 'success');
@@ -186,13 +191,13 @@
   // ---- Order modal ----
   // The order is shown as a card on the Scan page; a problem (refunded / not found / already delivered) is a red bar on top of the card, never a popup
   function showOrder(o, bar) { scanRes.innerHTML = card(o, bar && o.status === 'delivered' ? t('sales.bar_delivered') : ''); }
-  async function openOrder(code) {
+  async function openOrder(code, how) {
     const no = ++openNo; openCode = null;
     scanRes.innerHTML = `<section class="card order-card"><p class="empty">${esc(code)} · ${esc(t('js.loading'))}</p></section>`;   // the previous customer's card goes away at once
     try {
       const r = await get(`${API}?action=get&code=${encodeURIComponent(code)}`);
       if (no !== openNo) return false;   // another coupon was scanned meanwhile
-      openCode = r.order.code;
+      openCode = r.order.code; openHow = how;
       showOrder(r.order, true);
       return true;
     } catch (e) {
@@ -221,7 +226,7 @@
         if (!/^[A-Za-z0-9]{6}$/.test(code)) { $('scanMsg').textContent = t('sales.scan_foreign'); return; }
         done = true;
         await closeScan();
-        await openOrder(code);
+        await openOrder(code, 'scan');
       }, () => {});
       $('scanMsg').textContent = t('sales.scan_hold');
       OMS.camFocus(OMS.readerTrack, document.getElementById('reader'));   // auto focus (+ tap to focus)
@@ -232,12 +237,16 @@
   }
 
   $('btnScan').addEventListener('click', startScan);
+  // a USB / Bluetooth scanner types the whole code in a moment, a person needs longer
+  let keyT = 0, keyN = 0;
+  $('manualCode').addEventListener('input', e => { if (e.target.value.length <= 1) { keyT = Date.now(); keyN = 0; } keyN++; });
   $('manualForm').addEventListener('submit', async e => {
     e.preventDefault();
     const code = $('manualCode').value.trim();
     if (!code) return;
+    const how = keyN >= 6 && Date.now() - keyT < 300 ? 'scan' : 'code'; keyN = 0;
     $('manualCode').value = '';   // empty at once: a code typed / scanned while the answer is on the way is a new one (it used to open the old order again)
-    await openOrder(code);
+    await openOrder(code, how);
   });
   scanModal.querySelector('[data-close]').addEventListener('click', closeScan);
   scanModal.addEventListener('click', e => { if (e.target === scanModal) closeScan(); });

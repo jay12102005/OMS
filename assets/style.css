@@ -817,7 +817,7 @@ body:has(.lgw){overflow:hidden}
 .fn-form{display:flex;flex-direction:column;gap:.9rem;align-items:flex-start}.fn-form .field{width:100%;max-width:34rem}.fn-form .field input[type=date]{max-width:16rem}.fn-form .fn-act{width:100%;max-width:34rem}
 
 /* Stall admin menu page: a real table on every screen (item | price | serving | counter | stock | stop) */
-.sm-wrap{width:100%}
+.sm-wrap{width:100%}.sm-menu{overflow-x:auto}
 .sm-table{width:100%;border-collapse:collapse}
 .sm-table th{font-size:.78rem;color:var(--muted);text-align:left;padding:.5rem .4rem;border-bottom:1px solid var(--line)}
 .sm-table td{padding:.55rem .4rem;border-bottom:1px solid var(--line);vertical-align:middle}
@@ -832,6 +832,11 @@ body:has(.lgw){overflow:hidden}
   .sm-table th,.sm-table td{padding:.45rem .25rem}
   .sm-table .badge{display:block;width:max-content;margin-top:.2rem;font-size:.65rem;padding:.05rem .4rem}
   .sm-table .sm-act .btn{min-width:0;padding:.35rem .5rem;font-size:.78rem}
+  /* Menu page of the stall admin: 7 columns must fit on a phone */
+  .sm-menu .sm-table{font-size:.76rem}
+  .sm-menu .sm-table th,.sm-menu .sm-table td{padding:.45rem .14rem}
+  .sm-menu .sm-table th,.sm-menu .sm-table .sm-ln{font-size:.68rem}.sm-menu .sm-table .sm-ln{line-height:1.9}
+  .sm-menu .sm-table .sm-act .btn{padding:.35rem .4rem;font-size:.72rem}
 }
 
 /* Items page: past menus sit inside one dropdown */
@@ -1612,6 +1617,11 @@ body.sec-book{--pgbg:radial-gradient(900px 520px at 6% -4%,rgba(70,190,160,.5),t
 
 .grp-row{display:flex;flex-wrap:wrap;gap:.5rem;grid-column:1/-1;margin:.2rem 0 .6rem}
 .grp-row .grp-head{margin:0;flex:0 1 auto}
+/* round button of a combo: takes all its books (switched on per combo in the menu form) */
+.cb-sel{display:inline-flex;align-items:center;gap:6px;font-size:.85rem;font-weight:700;color:#0a5c36;white-space:nowrap}.cb-sel select{width:auto;min-width:76px}
+.combo-tick{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;min-width:0;min-height:0;padding:0;margin-right:.5rem;border-radius:50%;border:2px solid var(--brand);background:#fff;color:transparent;font-size:18px;font-weight:800;line-height:1;vertical-align:middle;cursor:pointer}
+.combo-tick.on{background:var(--brand);color:#fff}
+.combo-tick:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media(max-width:700px){.grp-row .grp-head{flex:1 1 100%}}
 .cp-cards:empty{display:none}
 

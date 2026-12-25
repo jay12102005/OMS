@@ -14,6 +14,18 @@ function seller_scope_sql(bool $pendingOnly = false, bool $suspected = false): s
 }
 /** The same rule as seller_scope_sql() for the orders of ONE business day (the counter's lists): the items this seller has on that day are looked up once,
  *  so the database does not have to work them out again for every order (with 20000 orders a day that took seconds). No placeholders. */
+/** the delivery record (how it was delivered + from which phone) needs upgrade.sql section 85 */
+function dlv_record_ready(): bool {
+    static $r = null;
+    if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM deliveries LIKE 'device'"); } catch (Throwable $e) { $r = false; } }
+    return $r;
+}
+/** the phone / computer of the serving person: its kind + the short name the page keeps on it ("Android K7F2"). The same phone always has the same name. */
+function dlv_device($id): string {
+    $id = is_string($id) && preg_match('/^[A-Z0-9]{4}$/', $id) ? $id : ''; $ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? ''); $k = '';
+    foreach (['iPhone' => 'iPhone', 'iPad' => 'iPad', 'Android' => 'Android', 'Windows' => 'Windows', 'Macintosh' => 'Mac', 'Linux' => 'Linux'] as $w => $n) if (stripos($ua, $w) !== false) { $k = $n; break; }
+    return trim($k . ' ' . $id);
+}
 function serving_scan_only(): bool { return setting_get('serving_scan_only', '0') === '1'; }   // Settings > Other setting. ON = the Serving gives items only from an opened coupon (scan / code); Pending and All orders show only the counts
 function seller_day_scope_sql(PDO $pdo, int $sellerId, string $day, bool $pendingOnly = false): string {
     $q = $pdo->prepare('SELECT i.id FROM (SELECT ? AS sid) p JOIN items i ON i.event_id = ' . (int)ev() . ' WHERE ' . eff_seller_sql('i.id', '?', 'p.sid'));
@@ -70,12 +82,12 @@ function fetch_orders(PDO $pdo, string $where = '1=1', array $params = [], strin
     $dels = [];
     if ($itemIds) {
         $ph2 = implode(',', array_fill(0, count($itemIds), '?'));
-        $st = $pdo->prepare("SELECT d.order_item_id, d.qty, d.delivered_at, u.name AS by_name
+        $st = $pdo->prepare("SELECT d.order_item_id, d.qty, d.delivered_at, u.name AS by_name" . (dlv_record_ready() ? ', d.via, d.device' : ', NULL AS via, NULL AS device') . "
                              FROM deliveries d JOIN users u ON u.id = d.delivered_by
                              WHERE d.order_item_id IN ($ph2) ORDER BY d.delivered_at, d.id");
         $st->execute($itemIds);
         foreach ($st->fetchAll() as $d) {
-            $dels[$d['order_item_id']][] = ['qty' => (int)$d['qty'], 'by' => $d['by_name'], 'at' => fmt_dt(strtotime($d['delivered_at']), false)];
+            $dels[$d['order_item_id']][] = ['qty' => (int)$d['qty'], 'by' => $d['by_name'], 'at' => fmt_dt(strtotime($d['delivered_at']), false), 'via' => (string)$d['via'], 'dev' => (string)$d['device']];
         }
     }
 

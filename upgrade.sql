@@ -952,3 +952,11 @@ ALTER TABLE deliveries  ADD INDEX IF NOT EXISTS k_del_report (order_item_id, del
 -- 84. BOOK COMBO: the item sequence. The items of a combo are shown to the Coupon Cashier in the order in which the Super Admin ticked them (1, 2, 3 ...).
 --     A combo saved before this has 0 = the sequence of its menu, until the menu is saved again.
 ALTER TABLE menu_combo_items ADD COLUMN IF NOT EXISTS sort_order INT UNSIGNED NOT NULL DEFAULT 0;
+
+
+-- 85. DELIVERY RECORD: every delivery of a Serving keeps HOW it was made (via: scan / code = typed code / list) and from WHICH phone (device). Older deliveries stay empty.
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS via VARCHAR(4) NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS device VARCHAR(20) NULL DEFAULT NULL;
+
+
+-- 86. BOOK COMBO: "Select all button" Yes / No. Yes (1) = the Coupon Cashier page shows a round button on this combo that takes all its books with one tap. Every combo starts with No (0).
+ALTER TABLE menu_combos ADD COLUMN IF NOT EXISTS select_all TINYINT(1) NOT NULL DEFAULT 0;

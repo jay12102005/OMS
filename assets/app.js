@@ -239,7 +239,45 @@ const OMS = (() => {
     };
   }
 
-  return {t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, libReady, qr, printReceipt, giveInit, camFocus, readerTrack, qtyBox};
+  /* Book cashier: the round button of a combo = one piece of EVERY book of that combo with one tap; a second tap takes them out again.
+     Only a combo saved with "Select all button: Yes" (g.selall) has it; the others take no part here.
+     o.combos() = the combos of today, o.item(id) = the item, o.cart() = the cart (changed in place), o.done() = after a change.
+     The tick follows the cart, however the books came into it. A book that is in two ticked combos is counted for both. */
+  function comboAll(o) {
+    const list = () => o.combos().filter(g => g.selall);
+    let picked = [];   // the combos ticked by hand come first when two combos share books
+    const ok = (g, x, n) => { const i = o.item(x.item_id); return !!i && !i.stopped && i.stock >= n && x.left !== 0; };
+    const books = g => g.items.some(x => x.req && !ok(g, x, 1)) ? [] : g.items.filter(x => ok(g, x, 1)).map(x => x.item_id);
+    const state = () => {
+      const rem = {...o.cart()}, on = new Set(), cs = list();
+      const take = g => { const l = books(g); if (!l.length || l.some(id => !(rem[id] >= 1))) return false; l.forEach(id => rem[id]--); on.add(g.id); return true; };
+      picked = picked.filter(id => { const g = cs.find(c => c.id === id); return g && take(g); });
+      cs.forEach(g => { if (!on.has(g.id)) take(g); });
+      return on;
+    };
+    const toggle = id => {
+      const cs = list(), g = cs.find(c => c.id === id), on = state(), cart = o.cart(); if (!g) return;
+      const others = cs.filter(c => c.id !== id && on.has(c.id)), used = x => others.filter(c => c.items.some(y => y.item_id === x.item_id)).length;   // pieces the other ticked combos need
+      if (on.has(id)) {
+        g.items.forEach(x => { const n = Math.min(cart[x.item_id] || 0, used(x)); if (n > 0) cart[x.item_id] = n; else delete cart[x.item_id]; });
+        picked = picked.filter(p => p !== id);
+        return o.done();
+      }
+      const miss = g.items.filter(x => !ok(g, x, used(x) + 1)), have = g.items.filter(x => !miss.includes(x));
+      if (miss.length) toast(t('js.combo_all_miss', {items: miss.map(x => (o.item(x.item_id) || x).name).join(', ')}), 'error');
+      if (!have.length || miss.some(x => x.req) || (miss.length && have.length < g.pick)) return;   // the combo can not be formed: nothing is added
+      have.forEach(x => { cart[x.item_id] = Math.max(cart[x.item_id] || 0, used(x) + 1); });
+      picked = [...others.map(c => c.id), id];
+      o.done();
+    };
+    return {
+      toggle,
+      html(g, on) { if (!g.selall) return ''; const y = on.has(g.id), l = t(y ? 'js.combo_all_off' : 'js.combo_all') + ': ' + g.name; return `<button type="button" class="combo-tick ${y ? 'on' : ''}" data-cball="${g.id}" aria-pressed="${y}" title="${esc(l)}" aria-label="${esc(l)}">✓</button>`; },
+      state
+    };
+  }
+
+  return {t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, libReady, qr, printReceipt, giveInit, camFocus, readerTrack, qtyBox, comboAll};
 })();
 
 /* DIGITS: a phone / PC keyboard set to Gujarati, Hindi or Arabic can type ૩ ३ ٣ instead of 3. Number boxes then stay empty and text boxes get letters that break prices and counts.

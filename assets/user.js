@@ -100,7 +100,16 @@
     if (changed) save();
     return changed;
   }
-  clampCart();
+
+  // An order whose answer was lost: pressing the button again with the same cart is the SAME order, not a second one. It is kept in the tab like the cart itself,
+  // so it is still the same order after the page was refreshed (the order number of the try, the payment type and the cart it belongs to).
+  const TK = 'oms_try' + SK, cartKey = () => JSON.stringify([cart, pack]);
+  let lastTry = null;
+  const setTry = v => { lastTry = v; try { if (v) sessionStorage.setItem(TK, JSON.stringify(v)); else sessionStorage.removeItem(TK); } catch (e) {} };
+  try { lastTry = JSON.parse(sessionStorage.getItem(TK) || 'null'); } catch (e) {}
+  if (lastTry && (lastTry.cart !== cartKey() || !Object.keys(cart).length || Object.keys(cart).some(k => !byId[k]))) setTry(null);   // another cart: a new order
+  if (lastTry) { const p = [...document.querySelectorAll('input[name="payment"]')].find(x => x.value === lastTry.pay); if (p) p.checked = true; }   // the cart stays exactly as it was sent (its own packets may already be counted in the stock)
+  else clampCart();
 
   function change(id, delta) {
     const i = byId[id]; if (!i) return;
@@ -109,13 +118,21 @@
     if (delta > 0 && n > i.stock) return toast(t('js.only_n', {name: i.name, n: i.stock}), 'error');
     n = Math.min(999, n);
     if (n <= 0) { delete cart[id]; delete pack[id]; } else cart[id] = n;
-    if (!Object.keys(cart).length) lastTry = null;   // emptied: what comes now is another customer, never the order whose answer was lost (else two customers get one code)
+    if (!Object.keys(cart).length) setTry(null);   // emptied: what comes now is another customer, never the order whose answer was lost (else two customers get one code)
     if (shownCode) setCode('');                      // the next customer started: the code of the customer before goes away
     save(); render();
   }
 
   // the quantity can be typed too (200 pieces = no 200 taps)
   const qb = OMS.qtyBox([el.lines], {totals: [el.amt], redraw: () => renderCart(), set: (id, d) => { const n = (cart[id] || 0) + d; change(id, d); return (cart[id] || 0) === Math.max(0, n); }});
+
+  // the round button of a combo: all its books at once
+  const cbAll = OMS.comboAll({combos: () => COMBOS, item: id => byId[id], cart: () => cart, done: () => {
+    Object.keys(pack).forEach(k => { if (!cart[k]) delete pack[k]; });
+    if (!Object.keys(cart).length) setTry(null);
+    if (shownCode) setCode('');
+    save(); render();
+  }});
 
   // Card badges: "Stall stock" (the stall's real stock) and "Unsold" (ordered, not yet delivered). The colour follows what can still be ordered (stock - unsold).
   const stockTag = (s, stopped, total, unsold) => {
@@ -159,7 +176,7 @@
     let h = '';
     const shown = COMBOS.map(g => ({g, its: g.items.map(x => list.find(i => i.id === x.item_id)).filter(i => i && gOf(i.id) === g)})).filter(x => x.its.length || list.length === ITEMS.length);   // an item is shown ONCE (under the first combo it belongs to); every combo still works in the background (summary). The cards stand in the combo's own sequence
     if (shown.length) {   // ALL combo lines on top (side by side on a PC), then the items of the combos
-      const head = g => { const sc = split(g); return `<div class="grp-head"><b>🎁 ${esc(g.name)}</b> <span class="badge b-green">${esc(t('js.combo_pick', {n: g.pick, d: +g.disc}))}</span>${g.items.some(x => x.req) ? ` <span class="badge b-amber">${esc(t(g.items.every(x => x.req) ? 'js.combo_req_all' : 'js.combo_req_some'))}</span>` : ''}${sc.k ? ` <span class="badge b-blue">${esc(t('js.combo_formed', {n: sc.k}))}</span>` : ''}</div>`; };
+      const on = cbAll.state(), head = g => { const sc = split(g); return `<div class="grp-head">${cbAll.html(g, on)}<b>🎁 ${esc(g.name)}</b> <span class="badge b-green">${esc(t('js.combo_pick', {n: g.pick, d: +g.disc}))}</span>${g.items.some(x => x.req) ? ` <span class="badge b-amber">${esc(t(g.items.every(x => x.req) ? 'js.combo_req_all' : 'js.combo_req_some'))}</span>` : ''}${sc.k ? ` <span class="badge b-blue">${esc(t('js.combo_formed', {n: sc.k}))}</span>` : ''}</div>`; };
       const cards = shown.map(x => x.its.map(i => cardHtml(i, COMBOS.filter(c => c.items.some(y => y.item_id === i.id)).length > 1 ? {...x.g, disc: 0} : x.g)).join('')).join('');
       h += `<div class="grp-row">${shown.map(x => head(x.g)).join('')}</div>` + (`<div class="grp-items">${cards}</div>`);
     }
@@ -246,6 +263,7 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
     if (b && !b.disabled) change(b.dataset.id, b.dataset.act === 'inc' ? 1 : -1);
+    const a = e.target.closest('[data-cball]'); if (a && !placing) cbAll.toggle(+a.dataset.cball);
   });
   document.addEventListener('change', e => {
     const c = e.target.closest('[data-pack]'); if (!c) return;
@@ -254,7 +272,6 @@
   });
   el.search.addEventListener('input', renderItems);
 
-  let lastTry = null;   // an order whose answer was lost: pressing the button again with the same cart is the SAME order, not a second one
   el.place.addEventListener('click', async () => {
     if (placing || !qb.flush()) return;
     const lines = Object.keys(cart).map(id => ({id: +id, qty: cart[id]}));
@@ -266,9 +283,9 @@
     lastOrder = null; el.print.disabled = true; el.placed.hidden = true;   // the coupon of the previous customer can not be printed for this one (My Orders prints it again)
     try {
       const body = {payment, items: lines, combos, give: gv.build(), pack: Object.keys(pack).filter(k => cart[k])}, sig = JSON.stringify(body);
-      if (!lastTry || lastTry.sig !== sig) lastTry = {sig, rid: newRid()};
+      if (!lastTry || lastTry.sig !== sig) setTry({sig, rid: newRid(), pay: payment, cart: cartKey()});   // saved before it is sent: a refresh while it is on the way is safe too
       const r = await postSafe(API + '?action=place' + QS, {...body, rid: lastTry.rid});
-      lastTry = null;
+      setTry(null);
       lastOrder = r.order; setCode(lastOrder.code);   // the same code as on the printed coupon
       cart = {}; pack = {}; cc = {}; gv.clear(); save();
       el.print.disabled = false;
@@ -282,7 +299,7 @@
     } catch (e) {
       toast(e.message, 'error');
       placing = false;
-      if (!e.net) { lastTry = null; await refreshStock(); }   // the stock was wrong, so show the new one (answer lost: the cart stays exactly as it is, so the next press is the same order)
+      if (!e.net) { setTry(null); await refreshStock(); }   // the stock was wrong, so show the new one (answer lost: the cart stays exactly as it is, so the next press is the same order)
     } finally {
       placing = false;
       el.place.textContent = t('sum.place');

@@ -83,6 +83,7 @@ try {
         $rid = rid_clean($in['rid'] ?? ''); $done = rid_done('deliver', $rid, $itemId . '|' . $qty);
         if ($done) json_out(['ok' => true, 'order' => fetch_orders($pdo, 'o.id = ?', [$done], 'o.id', 1, (int)$me['id'])[0]]);   // the answer of this same delivery was lost: it is not counted twice
         if (serving_scan_only() && ($in['src'] ?? '') !== 'scan') throw new RuntimeException(t('sales.scan_first'));   // a list that was still open when the switch was turned ON
+        $rec = dlv_record_ready(); $how = (string)(is_string($in['how'] ?? null) ? $in['how'] : ''); $how = in_array($how, ['scan', 'code', 'list'], true) ? $how : (($in['src'] ?? '') === 'list' ? 'list' : null);   // how it was delivered: scanned / code typed / from the list
         for ($try = 0; ; $try++) {
             try {
                 $pdo->beginTransaction();
@@ -107,7 +108,8 @@ try {
                     throw new RuntimeException(t('api.seller_stock_low', ['n' => (int)$l->fetchColumn()]));
                 }
                 $pdo->prepare('UPDATE order_items SET delivered_qty = delivered_qty + ? WHERE id = ?')->execute([$qty, $itemId]);
-                $pdo->prepare('INSERT INTO deliveries (order_item_id, qty, delivered_by) VALUES (?,?,?)')->execute([$itemId, $qty, $me['id']]);
+                if ($rec) $pdo->prepare('INSERT INTO deliveries (order_item_id, qty, delivered_by, via, device) VALUES (?,?,?,?,?)')->execute([$itemId, $qty, $me['id'], $how, dlv_device($in['dev'] ?? '') ?: null]);
+                else $pdo->prepare('INSERT INTO deliveries (order_item_id, qty, delivered_by) VALUES (?,?,?)')->execute([$itemId, $qty, $me['id']]);
                 $pdo->commit();
                 break;
             } catch (PDOException $e) {

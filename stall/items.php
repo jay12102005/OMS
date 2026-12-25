@@ -262,7 +262,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $lim = []; foreach ($ci as $iid6 => $q6) { $lv = trim(digits_ascii((string)(($cb['cnt'] ?? [])[$iid6] ?? ''))); if ($lv === '') continue; if (!ctype_digit($lv) || (int)$lv < 1 || (int)$lv > 999999) { $comboErr = t('combo.err_count', ['name' => $cn]); break 2; } $lim[$iid6] = (int)$lv; }
                 $all = !empty($cb['all']); $rq = []; if (combo_req_ready()) foreach ($ci as $iid7 => $q7) if ($all || !empty(($cb['req'] ?? [])[$iid7])) $rq[$iid7] = 1;
                 if (count($rq) > $cp) { $comboErr = t('combo.err_req', ['name' => $cn, 'n' => count($rq)]); break; }   // the compulsory items must fit into one combo
-                $combos[] = ['name' => $cn, 'disc' => $cd === '' ? 0.0 : round((float)$cd, 2), 'pick' => $cp, 'items' => $ci, 'limits' => $lim, 'all' => $all, 'req' => $rq];
+                $combos[] = ['name' => $cn, 'disc' => $cd === '' ? 0.0 : round((float)$cd, 2), 'pick' => $cp, 'items' => $ci, 'limits' => $lim, 'all' => $all, 'selall' => ($cb['selall'] ?? '') === '1', 'req' => $rq];
             }
             if ($comboErr !== '') { flash($comboErr, 'error'); redirect('stall/items.php' . ($mid ? '?menu_edit=' . $mid : '') . '#menuBox'); }
         }
@@ -280,7 +280,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $fill = function (int $menuId) use ($pick, $mSell, $mCnt, $cOk, $ins, $insS, $row, $allowedSellers, $combos, $pdo) {
                 foreach ($pick as $n => $iid2) $ins->execute([$menuId, $iid2, $n + 1]);
                 foreach ($combos as $k5 => $cb5) {
-                    $pdo->prepare('INSERT INTO menu_combos (menu_id, name, discount_pct, pick_count, sort_order' . (combo_req_ready() ? ', all_required' : '') . ') VALUES (?,?,?,?,?' . (combo_req_ready() ? ',?' : '') . ')')->execute(array_merge([$menuId, $cb5['name'], $cb5['disc'], $cb5['pick'], $k5 + 1], combo_req_ready() ? [$cb5['all'] ? 1 : 0] : [])); $cid5 = (int)$pdo->lastInsertId();
+                    $pdo->prepare('INSERT INTO menu_combos (menu_id, name, discount_pct, pick_count, sort_order' . (combo_req_ready() ? ', all_required' : '') . (combo_selall_ready() ? ', select_all' : '') . ') VALUES (?,?,?,?,?' . (combo_req_ready() ? ',?' : '') . (combo_selall_ready() ? ',?' : '') . ')')->execute(array_merge([$menuId, $cb5['name'], $cb5['disc'], $cb5['pick'], $k5 + 1], combo_req_ready() ? [$cb5['all'] ? 1 : 0] : [], combo_selall_ready() ? [$cb5['selall'] ? 1 : 0] : [])); $cid5 = (int)$pdo->lastInsertId();
                     $sq5 = 0; foreach ($cb5['items'] as $iid5 => $q5) { $sq5++; $cols5 = ['combo_id', 'item_id', 'qty']; $vals5 = [$cid5, $iid5, $q5]; if (combo_limit_ready()) { $cols5[] = 'qty_limit'; $vals5[] = $cb5['limits'][$iid5] ?? null; } if (combo_seq_ready()) { $cols5[] = 'sort_order'; $vals5[] = $sq5; } if (combo_req_ready()) { $cols5[] = 'required'; $vals5[] = isset($cb5['req'][$iid5]) && !$cb5['all'] ? 1 : 0; } $pdo->prepare('INSERT INTO menu_combo_items (' . implode(',', $cols5) . ') VALUES (' . implode(',', array_fill(0, count($cols5), '?')) . ')')->execute($vals5); }
                 }
                 foreach ($mSell as $iid2 => $list) foreach ($list as $sellerId) { $insS->execute($cOk ? [$menuId, $iid2, $sellerId, $mCnt[$iid2][$sellerId]] : [$menuId, $iid2, $sellerId]); $row->execute([$iid2, $allowedSellers[$sellerId]]); }
@@ -378,7 +378,7 @@ foreach ($menus as $m) {
     $menuData[$mid3] = ['items' => $mi[$mid3] ?? [], 'sellers' => (object)$sel, 'counters' => (object)$cn];
 }
 $comboBy = (is_book() && $menus) ? combos_of(array_column($menus, 'id')) : [];   // Book section: combos of every menu
-foreach ($comboBy as $cm => $cl) if (isset($menuData[$cm])) $menuData[$cm]['combos'] = array_map(fn($c) => ['name' => $c['name'], 'disc' => $c['disc'], 'pick' => $c['pick'], 'all' => !empty($c['allreq']), 'req' => array_values(array_map(fn($x) => $x['item_id'], array_filter($c['items'], fn($x) => !empty($x['req']) && empty($c['allreq'])))), 'items' => array_map(fn($x) => $x['item_id'], $c['items']), 'limits' => (object)array_filter(array_column($c['items'], 'limit', 'item_id'), fn($v) => $v !== null)], $cl);
+foreach ($comboBy as $cm => $cl) if (isset($menuData[$cm])) $menuData[$cm]['combos'] = array_map(fn($c) => ['name' => $c['name'], 'disc' => $c['disc'], 'pick' => $c['pick'], 'all' => !empty($c['allreq']), 'selall' => !empty($c['selall']), 'req' => array_values(array_map(fn($x) => $x['item_id'], array_filter($c['items'], fn($x) => !empty($x['req']) && empty($c['allreq'])))), 'items' => array_map(fn($x) => $x['item_id'], $c['items']), 'limits' => (object)array_filter(array_column($c['items'], 'limit', 'item_id'), fn($v) => $v !== null)], $cl);
 $itemNameById = array_column($items, 'name', 'id');
 // one CARD per menu: the days made together with a date range (range_id) are one card showing "from -> to"
 $cards = []; $seenG = [];
@@ -605,6 +605,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
       <p class="muted small">🔢 <?= e(t('combo.seq_hint')) ?></p>
       <?php if (!combo_req_ready()): ?><div class="alert alert-error">⚠️ <?= e(t('combo.err_sql')) ?></div><?php endif; ?>
       <?php if (!combo_seq_ready()): ?><div class="alert alert-error">⚠️ <?= e(t('combo.err_seq')) ?></div><?php endif; ?>
+      <?php if (!combo_selall_ready()): ?><div class="alert alert-error">⚠️ <?= e(t('combo.err_selall')) ?></div><?php endif; ?>
       <div id="comboList"></div>
       <button type="button" class="btn btn-outline btn-sm" id="comboAdd">＋ <?= e(t('combo.add')) ?></button>
     </div>
@@ -660,7 +661,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
 <script>(function(){
   var ITEMS=<?= json_encode(array_map(fn($i) => ['id' => (int)$i['id'], 'name' => $i['name'], 'price' => (float)$i['price']], $menuItems)) ?>;
   var INIT=<?= json_encode($menuEdit ? ($menuData[(int)$menuEdit['id']]['combos'] ?? []) : []) ?>;
-  var T=<?= json_encode(['name' => t('combo.f_name'), 'disc' => t('combo.f_disc'), 'pick' => t('combo.f_pick'), 'rm' => t('combo.remove'), 'quick' => t('combo.quick'), 'notmenu' => t('combo.t_notmenu'), 'other' => t('combo.t_other'), 'cnt' => t('combo.f_count'), 'all' => t('combo.f_all'), 'req' => t('combo.f_req')]) ?>;
+  var T=<?= json_encode(['name' => t('combo.f_name'), 'disc' => t('combo.f_disc'), 'pick' => t('combo.f_pick'), 'rm' => t('combo.remove'), 'quick' => t('combo.quick'), 'notmenu' => t('combo.t_notmenu'), 'other' => t('combo.t_other'), 'cnt' => t('combo.f_count'), 'all' => t('combo.f_all'), 'req' => t('combo.f_req'), 'sel' => t('combo.f_selall'), 'selh' => t('combo.f_selall_hint'), 'yes' => t('common.yes'), 'no' => t('common.no')]) ?>;
   var list=document.getElementById('comboList'),hid=document.getElementById('menuHidden'),n=0;
   function inMenu(){var s={};hid.querySelectorAll('input[name="menu_items[]"]').forEach(function(h){s[h.value]=1;});return s;}
   function money(v){return '₹'+(Math.round(v*100)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -681,6 +682,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
     var p=el('input','cb-pick');p.type='number';p.name='combos['+k+'][pick]';p.min=2;p.max=999;p.placeholder=T.pick;p.title=T.pick;p.value=c?c.pick:'';h.appendChild(p);
     var d=el('input','cb-disc');d.type='number';d.name='combos['+k+'][disc]';d.min=0;d.max=100;d.step='0.01';d.placeholder=T.disc;d.title=T.disc;d.value=c&&c.disc>0?c.disc:'';h.appendChild(d);
     var al=el('label','cb-all');var ac=el('input');ac.type='checkbox';ac.name='combos['+k+'][all]';ac.value='1';ac.checked=!!(c&&c.all);ac.addEventListener('change',sync);al.appendChild(ac);al.appendChild(el('span',null,' '+T.all));al.title=T.all;h.appendChild(al);
+    var sl=el('label','cb-sel',T.sel+' ');sl.title=T.selh;var ss=el('select');ss.name='combos['+k+'][selall]';[['0',T.no],['1',T.yes]].forEach(function(o){var op=el('option',null,o[1]);op.value=o[0];ss.appendChild(op);});ss.value=c&&c.selall?'1':'0';sl.appendChild(ss);h.appendChild(sl);
     var rm=el('button','btn btn-ghost btn-sm','✕ '+T.rm);rm.type='button';rm.addEventListener('click',function(){b.remove();sync();});h.appendChild(rm);b.appendChild(h);
     var rows=el('div','cb-rows');ITEMS.forEach(function(it){var r=el('label','cb-row');r.dataset.id=it.id;
       var cb=el('input');cb.type='checkbox';cb.name='combos['+k+'][items][]';cb.value=it.id;if(c&&c.items.indexOf(it.id)>=0)cb.checked=true;
@@ -733,7 +735,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
       </div>
       <?php $mSel = $menuData[(int)$m['id']]['sellers'] ?? null; $mStall = []; ?>
       <?php foreach ($comboBy[(int)$m['id']] ?? [] as $cb): ?>
-      <div class="combo-line">🎁 <b><?= e($cb['name']) ?></b> <span class="badge b-green"><?= e(t('combo.card_pick', ['n' => $cb['pick'], 'd' => rtrim(rtrim(number_format($cb['disc'], 2, '.', ''), '0'), '.')])) ?></span> <span class="muted small"><?= e(implode(', ', array_map(fn($x) => ($x['req'] ? '✔ ' : '') . $x['name'] . ($x['limit'] !== null ? ' (' . (int)$x['limit'] . ')' : ''), $cb['items']))) ?></span></div>
+      <div class="combo-line">🎁 <b><?= e($cb['name']) ?></b> <span class="badge b-green"><?= e(t('combo.card_pick', ['n' => $cb['pick'], 'd' => rtrim(rtrim(number_format($cb['disc'], 2, '.', ''), '0'), '.')])) ?></span><?php if (!empty($cb['selall'])): ?> <span class="badge b-blue">✓ <?= e(t('combo.f_selall')) ?></span><?php endif; ?> <span class="muted small"><?= e(implode(', ', array_map(fn($x) => ($x['req'] ? '✔ ' : '') . $x['name'] . ($x['limit'] !== null ? ' (' . (int)$x['limit'] . ')' : ''), $cb['items']))) ?></span></div>
       <?php endforeach; ?>
       <div class="table-wrap"><table class="tbl menu-tbl">
         <thead><tr><th>#</th><th><?= e(t('th.item')) ?></th>
@@ -785,7 +787,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
       <div class="menu-head"><b><?= e($fmtDay($m['menu_date'])) ?></b> <span class="badge b-blue"><?= e($m['stall_name']) ?></span>
         <?= $m['menu_date'] === $today ? '<span class="badge b-green">' . e(t('menu.active_now')) . '</span>' : '<span class="badge b-grey">' . e(t('menu.upcoming')) . '</span>' ?></div>
       <?php foreach ($smCombos[$sm] ?? [] as $cb): ?>
-      <div class="combo-line">🎁 <b><?= e($cb['name']) ?></b> <span class="badge b-green"><?= e(t('combo.card_pick', ['n' => $cb['pick'], 'd' => rtrim(rtrim(number_format($cb['disc'], 2, '.', ''), '0'), '.')])) ?></span> <span class="muted small"><?= e(implode(', ', array_map(fn($x) => $x['name'], $cb['items']))) ?></span></div>
+      <div class="combo-line">🎁 <b><?= e($cb['name']) ?></b> <span class="badge b-green"><?= e(t('combo.card_pick', ['n' => $cb['pick'], 'd' => rtrim(rtrim(number_format($cb['disc'], 2, '.', ''), '0'), '.')])) ?></span><?php if (!empty($cb['selall'])): ?> <span class="badge b-blue">✓ <?= e(t('combo.f_selall')) ?></span><?php endif; ?> <span class="muted small"><?= e(implode(', ', array_map(fn($x) => $x['name'], $cb['items']))) ?></span></div>
       <?php endforeach; ?>
       <div class="table-wrap"><table class="tbl menu-tbl"><thead><tr><th>#</th><th><?= e(t('th.item')) ?></th><?php if (!$noSell): ?><th><?= e(t('th.sellers')) ?></th><?php endif; ?></tr></thead><tbody>
       <?php foreach ($smItems[$sm] ?? [] as $n9 => $r9): ?>

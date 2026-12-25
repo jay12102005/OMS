@@ -120,6 +120,8 @@
   const qb = OMS.qtyBox([el.cart, $('bcCart2')], {totals: [el.amt, $('bcAmt2')], redraw: () => renderCart(), scan: s => addByCode(s),
     set: (id, d) => { const i = byId[id]; if (!i) return false; const n = (cart[id] || 0) + d; return add(i, d) && (cart[id] || 0) === Math.max(0, n); },
     done: () => { if (window.matchMedia('(pointer:fine)').matches && el.modal.hidden) el.input.focus({preventScroll: true}); }});
+  // the round button of a combo: all its books at once
+  const cbAll = OMS.comboAll({combos: () => COMBOS, item: id => byId[id], cart: () => cart, done: () => { el.done.hidden = true; render(); }});
   // a barcode (scanner / camera / typed): the item is added with quantity 1 more. lastRes tells the camera what happened: ok / unknown / stock
   let lastRes = {kind: 'unknown', item: null};
   function addByCode(raw) {
@@ -150,7 +152,7 @@
     let h = '';
     const shown = COMBOS.map(g => ({g, its: g.items.map(x => list.find(i => i.id === x.item_id)).filter(i => i && gOf(i.id) === g)})).filter(x => x.its.length || list.length === ITEMS.length);   // an item is shown ONCE (under the first combo it belongs to); every combo still works in the background (summary). The cards stand in the combo's own sequence
     if (shown.length) {   // ALL combo lines on top (side by side on a PC), then the items of the combos
-      const head = g => { const sc = split(g); return `<div class="grp-head"><b>🎁 ${esc(g.name)}</b> <span class="badge b-green">${esc(t('js.combo_pick', {n: g.pick, d: +g.disc}))}</span>${g.items.some(x => x.req) ? ` <span class="badge b-amber">${esc(t(g.items.every(x => x.req) ? 'js.combo_req_all' : 'js.combo_req_some'))}</span>` : ''}${sc.k ? ` <span class="badge b-blue">${esc(t('js.combo_formed', {n: sc.k}))}</span>` : ''}</div>`; };
+      const on = cbAll.state(), head = g => { const sc = split(g); return `<div class="grp-head">${cbAll.html(g, on)}<b>🎁 ${esc(g.name)}</b> <span class="badge b-green">${esc(t('js.combo_pick', {n: g.pick, d: +g.disc}))}</span>${g.items.some(x => x.req) ? ` <span class="badge b-amber">${esc(t(g.items.every(x => x.req) ? 'js.combo_req_all' : 'js.combo_req_some'))}</span>` : ''}${sc.k ? ` <span class="badge b-blue">${esc(t('js.combo_formed', {n: sc.k}))}</span>` : ''}</div>`; };
       const cards = shown.map(x => x.its.map(i => cardHtml(i, COMBOS.filter(c => c.items.some(y => y.item_id === i.id)).length > 1 ? {...x.g, disc: 0} : x.g)).join('')).join('');
       h += `<div class="grp-row">${shown.map(x => head(x.g)).join('')}</div>` + (cards);
     }
@@ -214,7 +216,7 @@
   // phone / tablet: the scanned items are a dropdown (closed) so Place order and the totals stay in view; on a wide screen the list is always open
 
   // clicks: item card = +1, cart buttons
-  el.list.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b && byId[b.dataset.id]) { add(byId[b.dataset.id]); el.done.hidden = true; } });
+  el.list.addEventListener('click', e => { const a = e.target.closest('[data-cball]'); if (a) { if (!placing) cbAll.toggle(+a.dataset.cball); return; } const b = e.target.closest('[data-id]'); if (b && byId[b.dataset.id]) { add(byId[b.dataset.id]); el.done.hidden = true; } });
   const cartClick = e => { const b = e.target.closest('[data-act]'); if (b && byId[b.dataset.id]) add(byId[b.dataset.id], b.dataset.act === 'inc' ? 1 : -1); };
   el.cart.addEventListener('click', cartClick); $('bcCart2').addEventListener('click', cartClick);
 

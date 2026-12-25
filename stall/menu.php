@@ -33,7 +33,8 @@ $cats = stall_cats($sid);   // every category (an OFF category can also have a m
 $data = [];   // cat => rows
 foreach ($cats as $c) {
     $isBc = cat_is_barcode($c, $sid) || !cat_is_on($c, $sid);   // no Serving / counters: barcode and OFF categories
-    $q = $pdo->prepare($isBc ? stall_barcode_items_sql('', $c) : stall_sale_items_sql(SALE_ITEMS_ORDER, $c)); $q->execute([$sid]);
+    $q = $pdo->prepare($isBc ? stall_barcode_items_sql('', $c) : stall_sale_items_sql(SALE_ITEMS_ORDER, $c, true));   // true = with the "unsold" count, the same figure as on the Coupon Cashier page (stock = stall_stock then)
+    $q->execute([$sid]);
     $rows = $q->fetchAll();
     if (!$rows) continue;
     $sell = [];   // item id => [[seller, counter], ...]
@@ -60,8 +61,8 @@ render_stall_bar($me, $stall, 'menu');
 <?php foreach ($data as $c => $d): ?>
 <section class="card">
   <h2><?= cat_icon($c) ?> <?= e(cat_name($c)) ?> <span class="muted">(<?= count($d['rows']) ?>)</span></h2>
-  <div class="sm-wrap"><table class="sm-table">
-    <thead><tr><th><?= e(t('th.item')) ?></th><th class="num"><?= e(t('th.price')) ?></th><th><?= e(t('th.sellers')) ?></th><th><?= e(t('th.counter')) ?></th><th class="num"><?= e(t('th.stock')) ?></th><th class="sm-act"><?= e(t('smenu.th_stop')) ?></th></tr></thead>
+  <div class="sm-wrap sm-menu"><table class="sm-table">
+    <thead><tr><th><?= e(t('th.item')) ?></th><th class="num"><?= e(t('th.price')) ?></th><th><?= e(t('th.sellers')) ?></th><th><?= e(t('th.counter')) ?></th><th class="num"><?= e(t('th.stock')) ?></th><?php if (!$d['bc']): ?><th class="num"><?= e(t('so.flow_unsold')) ?></th><?php endif; ?><th class="sm-act"><?= e(t('smenu.th_stop')) ?></th></tr></thead>
     <tbody>
     <?php foreach ($d['rows'] as $r): $iid = (int)$r['id']; $stopped = (int)$r['stopped'] === 1; $ss = $d['sell'][$iid] ?? []; ?>
       <tr class="<?= $stopped ? 'sm-off' : '' ?>">
@@ -69,7 +70,8 @@ render_stall_bar($me, $stall, 'menu');
         <td class="num">₹<?= e(rtrim(rtrim(number_format((float)$r['price'], 2, '.', ''), '0'), '.')) ?></td>
         <td><?php if ($ss): ?><span class="sm-lns"><?php foreach ($ss as $x): ?><span class="sm-ln"><?= e($x[0]) ?></span><?php endforeach; ?></span><?php else: ?><span class="muted">–</span><?php endif; ?></td>
         <td><?php if ($ss): ?><span class="sm-lns"><?php foreach ($ss as $x): ?><span class="sm-ln"><?= $x[1] === null ? '<span class="muted">–</span>' : (int)$x[1] ?></span><?php endforeach; ?></span><?php else: ?><span class="muted">–</span><?php endif; ?></td>
-        <td class="num"><?= number_format((int)$r['stock']) ?></td>
+        <td class="num"><?= number_format((int)($r['stall_stock'] ?? $r['stock'])) ?></td>
+        <?php if (!$d['bc']): ?><td class="num"><b><?= number_format((int)($r['unsold'] ?? 0)) ?></b></td><?php endif; ?>
         <td class="sm-act">
           <form method="post"><?= csrf_field() ?><input type="hidden" name="item_id" value="<?= $iid ?>"><input type="hidden" name="do" value="<?= $stopped ? 'start' : 'stop' ?>">
             <button class="btn btn-sm <?= $stopped ? 'btn-primary' : 'btn-danger' ?>" <?= $ready ? '' : 'disabled' ?>><?= e(t($stopped ? 'smenu.btn_start' : 'smenu.btn_stop')) ?></button></form>
