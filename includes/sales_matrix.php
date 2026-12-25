@@ -56,8 +56,8 @@ function matrix_combos(PDO $pdo, string $from = '', string $to = ''): array {
 function matrix_ckey(string $n): string { return mb_strtolower(trim($n), 'UTF-8'); }
 /** the picked sale type as words for the exports; '' = everything */
 function matrix_ct_label(array $m): string { $c = (string)($m['ctype'] ?? 'all'); return $c === 'combo' ? t('ct.in_combo') : ($c === 'nocombo' ? t('ct.no_combo') : (strncmp($c, 'c:', 2) === 0 ? substr($c, 2) : '')); }
-/** Satsang Sahitya Store (Book), super admin only: ?rep=half = the half report - only item, stalls and sold count, no rate, no amounts, nothing below. Else the full report as always. */
-function matrix_half(array $g): bool { return ($g['rep'] ?? '') === 'half' && function_exists('is_book') && is_book() && (current_user()['role'] ?? '') === 'super_admin'; }
+/** Food and Book, super admin only: ?rep=half = the half report - only item, stalls and sold count, no rate, no amounts, nothing below. Else the full report as always. */
+function matrix_half(array $g): bool { return ($g['rep'] ?? '') === 'half' && (current_user()['role'] ?? '') === 'super_admin'; }
 /** the two keys Full report / Half report. $keep = everything that stays in the address */
 function matrix_rep_keys(bool $half, array $keep): string {
     $l = fn(string $r) => e('?' . http_build_query(array_filter(['rep' => $r] + $keep, fn($v) => $v !== '')));

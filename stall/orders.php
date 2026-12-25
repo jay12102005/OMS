@@ -45,7 +45,7 @@ $matrix = sales_matrix($pdo, $mIds, $mFrom, $mTo, matrix_mode($_GET), $mCat, (in
 $mxQuery = http_build_query(array_filter(['date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '', 'cat' => $mCat, 'item' => (int)($itemSel['id'] ?? 0), 'src' => $srcSel === 'godown' ? 'godown' : '', 'ctype' => $ctSel === 'all' ? '' : $ctSel, 'view' => $viewSel, 'rep' => $half ? 'half' : '', 'stall' => $allMode ? implode(',', $pick) : (int)$stall['id']], fn($v) => $v !== ''));
 $mxUrl = fn(string $f) => url('stall/matrix_export.php?' . $mxQuery . ($mxQuery ? '&' : '') . 'format=' . $f);
 $pickKeep = ['date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '', 'cat' => $rawCat, 'view' => $viewSel, 'rep' => $half ? 'half' : ''];   // another stall: the dates and the buttons stay
-$repKeys = is_book() && $me['role'] === 'super_admin' ? matrix_rep_keys($half, ['stall' => $allMode ? $stallP : (string)$stall['id'], 'item' => (string)($itemSel['id'] ?? ''), 'src' => $srcSel === 'godown' ? 'godown' : '', 'ctype' => $ctSel === 'all' ? '' : $ctSel] + $pickKeep) : '';
+$repKeys = $me['role'] === 'super_admin' ? matrix_rep_keys($half, ['stall' => $allMode ? $stallP : (string)$stall['id'], 'item' => (string)($itemSel['id'] ?? ''), 'src' => $srcSel === 'godown' ? 'godown' : '', 'ctype' => $ctSel === 'all' ? '' : $ctSel] + $pickKeep) : '';
 if ($allMode) {   // all (or several) stalls: the sales sheet only (the detailed tables below are per stall)
     render_header(t('rep.title'), 'orders');
     render_stall_pick($food, $pick, $pickKeep);
