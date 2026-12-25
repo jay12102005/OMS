@@ -250,6 +250,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             foreach ((array)($_POST['combos'] ?? []) as $cb) {
                 $cn = trim((string)($cb['name'] ?? '')); $cd = str_replace(',', '.', digits_ascii(trim((string)($cb['disc'] ?? '')))); $cp = (int)digits_ascii((string)($cb['pick'] ?? '')); $ci = [];
                 foreach ((array)($cb['items'] ?? []) as $v) { $v = (int)$v; if ($v > 0) $ci[$v] = 1; }
+                $sq = []; foreach (explode(',', is_string($cb['seq'] ?? null) ? $cb['seq'] : '') as $v) if (isset($ci[(int)$v])) $sq[(int)$v] = 1;   $ci = $sq + $ci;   // the sequence in which the items were ticked
                 if ($cn === '' && !$ci) continue;   // an empty block is ignored
                 if ($cn === '' || str_len($cn) > 100) { $comboErr = t('combo.err_name'); break; }
                 if ($cp < 2 || $cp > 999) { $comboErr = t('combo.err_pick', ['name' => $cn]); break; }
@@ -280,7 +281,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($pick as $n => $iid2) $ins->execute([$menuId, $iid2, $n + 1]);
                 foreach ($combos as $k5 => $cb5) {
                     $pdo->prepare('INSERT INTO menu_combos (menu_id, name, discount_pct, pick_count, sort_order' . (combo_req_ready() ? ', all_required' : '') . ') VALUES (?,?,?,?,?' . (combo_req_ready() ? ',?' : '') . ')')->execute(array_merge([$menuId, $cb5['name'], $cb5['disc'], $cb5['pick'], $k5 + 1], combo_req_ready() ? [$cb5['all'] ? 1 : 0] : [])); $cid5 = (int)$pdo->lastInsertId();
-                    foreach ($cb5['items'] as $iid5 => $q5) { $cols5 = ['combo_id', 'item_id', 'qty']; $vals5 = [$cid5, $iid5, $q5]; if (combo_limit_ready()) { $cols5[] = 'qty_limit'; $vals5[] = $cb5['limits'][$iid5] ?? null; } if (combo_req_ready()) { $cols5[] = 'required'; $vals5[] = isset($cb5['req'][$iid5]) && !$cb5['all'] ? 1 : 0; } $pdo->prepare('INSERT INTO menu_combo_items (' . implode(',', $cols5) . ') VALUES (' . implode(',', array_fill(0, count($cols5), '?')) . ')')->execute($vals5); }
+                    $sq5 = 0; foreach ($cb5['items'] as $iid5 => $q5) { $sq5++; $cols5 = ['combo_id', 'item_id', 'qty']; $vals5 = [$cid5, $iid5, $q5]; if (combo_limit_ready()) { $cols5[] = 'qty_limit'; $vals5[] = $cb5['limits'][$iid5] ?? null; } if (combo_seq_ready()) { $cols5[] = 'sort_order'; $vals5[] = $sq5; } if (combo_req_ready()) { $cols5[] = 'required'; $vals5[] = isset($cb5['req'][$iid5]) && !$cb5['all'] ? 1 : 0; } $pdo->prepare('INSERT INTO menu_combo_items (' . implode(',', $cols5) . ') VALUES (' . implode(',', array_fill(0, count($cols5), '?')) . ')')->execute($vals5); }
                 }
                 foreach ($mSell as $iid2 => $list) foreach ($list as $sellerId) { $insS->execute($cOk ? [$menuId, $iid2, $sellerId, $mCnt[$iid2][$sellerId]] : [$menuId, $iid2, $sellerId]); $row->execute([$iid2, $allowedSellers[$sellerId]]); }
             };
@@ -601,7 +602,9 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
     <div class="combo-box" id="comboBox">
       <h3>🎁 <?= e(t('combo.title')) ?></h3>
       <p class="muted small"><?= e(t('combo.hint')) ?></p>
+      <p class="muted small">🔢 <?= e(t('combo.seq_hint')) ?></p>
       <?php if (!combo_req_ready()): ?><div class="alert alert-error">⚠️ <?= e(t('combo.err_sql')) ?></div><?php endif; ?>
+      <?php if (!combo_seq_ready()): ?><div class="alert alert-error">⚠️ <?= e(t('combo.err_seq')) ?></div><?php endif; ?>
       <div id="comboList"></div>
       <button type="button" class="btn btn-outline btn-sm" id="comboAdd">＋ <?= e(t('combo.add')) ?></button>
     </div>
@@ -668,8 +671,12 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
         if(!ok)c.checked=false;
         r.hidden=false;c.disabled=!ok;r.classList.toggle('off',c.disabled);var cc2=r.querySelector('.cb-count');if(cc2){cc2.disabled=!c.checked;r.querySelector('.cb-cnt').hidden=!c.checked;}   // every item of the list stays visible; one that is not in the menu above is greyed. An item may be in several groups.
         var rq=r.querySelector('.cb-req input');if(rq){rq.parentNode.hidden=!c.checked;rq.disabled=!c.checked||on;if(on&&c.checked)rq.checked=true;else if(!c.checked)rq.checked=false;}
-        r.title=!ok?T.notmenu:'';});});}
-  function add(c){var k=n++,b=el('div','cb-block');
+        var i=b._seq.indexOf(r.dataset.id);if(c.checked&&i<0)b._seq.push(r.dataset.id);else if(!c.checked&&i>-1)b._seq.splice(i,1);   // the sequence of the ticks = the sequence on the cashier page
+        r.title=!ok?T.notmenu:'';});
+      b.querySelectorAll('.cb-row').forEach(function(r){var i=b._seq.indexOf(r.dataset.id),s1=r.querySelector('.seq');s1.textContent=i>-1?(i+1):'';s1.hidden=i<0;});
+      b.querySelector('.cb-seq').value=b._seq.join(',');});}
+  function add(c){var k=n++,b=el('div','cb-block');b._seq=c?c.items.map(String):[];
+    var sq=el('input','cb-seq');sq.type='hidden';sq.name='combos['+k+'][seq]';b.appendChild(sq);
     var h=el('div','cb-head');var nm=el('input');nm.name='combos['+k+'][name]';nm.maxLength=100;nm.placeholder=T.name;nm.value=c?c.name:'';h.appendChild(nm);
     var p=el('input','cb-pick');p.type='number';p.name='combos['+k+'][pick]';p.min=2;p.max=999;p.placeholder=T.pick;p.title=T.pick;p.value=c?c.pick:'';h.appendChild(p);
     var d=el('input','cb-disc');d.type='number';d.name='combos['+k+'][disc]';d.min=0;d.max=100;d.step='0.01';d.placeholder=T.disc;d.title=T.disc;d.value=c&&c.disc>0?c.disc:'';h.appendChild(d);
@@ -677,7 +684,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
     var rm=el('button','btn btn-ghost btn-sm','✕ '+T.rm);rm.type='button';rm.addEventListener('click',function(){b.remove();sync();});h.appendChild(rm);b.appendChild(h);
     var rows=el('div','cb-rows');ITEMS.forEach(function(it){var r=el('label','cb-row');r.dataset.id=it.id;
       var cb=el('input');cb.type='checkbox';cb.name='combos['+k+'][items][]';cb.value=it.id;if(c&&c.items.indexOf(it.id)>=0)cb.checked=true;
-      r.appendChild(cb);r.appendChild(el('span','cb-n',it.name));r.appendChild(el('span','muted small',money(it.price)));
+      r.appendChild(cb);r.appendChild(el('span','seq'));r.appendChild(el('span','cb-n',it.name));r.appendChild(el('span','muted small',money(it.price)));
       var rl=el('label','cb-req');rl.title=T.req;var rc=el('input');rc.type='checkbox';rc.name='combos['+k+'][req]['+it.id+']';rc.value='1';rc.checked=!!(c&&c.req&&c.req.indexOf(it.id)>=0);rc.addEventListener('click',function(e){e.stopPropagation();});rl.addEventListener('click',function(e){e.stopPropagation();});rl.appendChild(rc);rl.appendChild(el('span',null,' '+T.req));r.appendChild(rl);
       var cw=el('span','cb-cnt');cw.title=T.cnt;var mi=el('button','cb-step','−');mi.type='button';var ci=el('input','cb-count');ci.type='number';ci.min=1;ci.step=1;ci.inputMode='numeric';ci.placeholder=T.cnt;ci.name='combos['+k+'][cnt]['+it.id+']';var pl=el('button','cb-step','+');pl.type='button';
       if(c&&c.limits&&c.limits[it.id]!=null)ci.value=c.limits[it.id];

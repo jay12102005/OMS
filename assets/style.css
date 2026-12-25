@@ -1158,6 +1158,7 @@ body.sec-book .sec-bar{background:#e1f3ef}
 
 .cb-head{align-items:flex-end}.cb-f{display:flex;flex-direction:column;gap:2px}.cb-fname{flex:1 1 200px}.cb-head .cb-f input{width:auto}
 .cb-row.off{opacity:.45;cursor:not-allowed}
+.cb-row .seq{min-width:1.3rem;height:1.3rem;border-radius:50%;display:inline-grid;place-items:center;font-size:.75rem;font-weight:800;background:var(--brand);color:#fff}.cb-row .seq[hidden]{display:none}
 .cb-step{display:flex;gap:4px;align-items:center}.cb-step input{width:64px!important;text-align:center}.cb-step .btn{min-height:42px;padding:0 .7rem}
 .cb-quick{margin-top:4px;min-height:36px;width:110px}
 

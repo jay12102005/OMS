@@ -157,7 +157,7 @@
     }
     // Book: every item of the menu is shown - the items of a combo group together under their group, the other items below
     let h = '';
-    const shown = COMBOS.map(g => ({g, its: list.filter(i => gOf(i.id) === g)})).filter(x => x.its.length || list.length === ITEMS.length);   // an item is shown ONCE (under the first combo it belongs to); every combo still works in the background (summary)
+    const shown = COMBOS.map(g => ({g, its: g.items.map(x => list.find(i => i.id === x.item_id)).filter(i => i && gOf(i.id) === g)})).filter(x => x.its.length || list.length === ITEMS.length);   // an item is shown ONCE (under the first combo it belongs to); every combo still works in the background (summary). The cards stand in the combo's own sequence
     if (shown.length) {   // ALL combo lines on top (side by side on a PC), then the items of the combos
       const head = g => { const sc = split(g); return `<div class="grp-head"><b>🎁 ${esc(g.name)}</b> <span class="badge b-green">${esc(t('js.combo_pick', {n: g.pick, d: +g.disc}))}</span>${g.items.some(x => x.req) ? ` <span class="badge b-amber">${esc(t(g.items.every(x => x.req) ? 'js.combo_req_all' : 'js.combo_req_some'))}</span>` : ''}${sc.k ? ` <span class="badge b-blue">${esc(t('js.combo_formed', {n: sc.k}))}</span>` : ''}</div>`; };
       const cards = shown.map(x => x.its.map(i => cardHtml(i, COMBOS.filter(c => c.items.some(y => y.item_id === i.id)).length > 1 ? {...x.g, disc: 0} : x.g)).join('')).join('');

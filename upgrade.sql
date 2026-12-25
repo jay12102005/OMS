@@ -947,3 +947,8 @@ ALTER TABLE stock_orders MODIFY status ENUM('pending','dispatched','rejected') N
 ALTER TABLE orders      ADD INDEX IF NOT EXISTS k_order_code (order_code);
 ALTER TABLE order_items ADD INDEX IF NOT EXISTS k_oi_report (order_id, item_id, qty, delivered_qty, price, pack_charge);
 ALTER TABLE deliveries  ADD INDEX IF NOT EXISTS k_del_report (order_item_id, delivered_at, qty);
+
+
+-- 84. BOOK COMBO: the item sequence. The items of a combo are shown to the Coupon Cashier in the order in which the Super Admin ticked them (1, 2, 3 ...).
+--     A combo saved before this has 0 = the sequence of its menu, until the menu is saved again.
+ALTER TABLE menu_combo_items ADD COLUMN IF NOT EXISTS sort_order INT UNSIGNED NOT NULL DEFAULT 0;

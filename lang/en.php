@@ -1936,4 +1936,6 @@ return [
     'mx.tot_final' => 'Amount after discount',
     'js.qty_type' => 'Quantity (you can type it)',
     'js.qty_bad' => 'Type a quantity from 1 to 999.',
+    'combo.seq_hint' => 'The number on an item is its place on the Coupon Cashier page: 1 is shown first. To change it, untick the item and tick it again (it goes to the end).',
+    'combo.err_seq' => 'The item sequence of a combo is not saved yet: run upgrade.sql section 84 in the database.',
 ];
