@@ -118,6 +118,7 @@ function so_place(PDO $pdo, array $me, int $sid, array $cats, string $day, array
                 foreach ($combos as $gid => $g) { $n = (int)($split[$gid][$id] ?? 0); if ($n < 1) continue; $inAll += $n; $add($id, disc_price($p, (float)$g['disc']), (float)$g['disc'], $g['name'], $n); }
                 if ($q > $inAll) $add($id, disc_price($p, $idisc), $idisc, null, $q - $inAll);
             }
+            if ($book) { $all = []; foreach ($parts as $c => $ls) foreach ($ls as $L) $all[] = $L + ['cat' => (string)$c]; $parts = []; foreach (cart_round($all) as $L) $parts[$L['cat']][] = $L; }   // Book: full rupees
             if (!ogrp_ready() && count($parts) > 1) $parts = [array_key_first($parts) => array_merge(...array_values($parts))];
             $evc = orders_ev_ready();
             $insO = $pdo->prepare('INSERT INTO orders (order_code, ' . ($evc ? 'event_id, ' : '') . 'stall_id, category, user_id, payment_method, total_qty, total_weight, total_amount' . ($at ? ', created_at' : '') . ') VALUES (?,' . ($evc ? '?,' : '') . '?,?,?,?,?,?,?' . ($at ? ',?' : '') . ')');

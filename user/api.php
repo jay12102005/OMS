@@ -89,6 +89,7 @@ try {
                         if ($q - $inAll > 0) $addLine($id, disc_price($price, $idisc), $price, $idisc, null, $q - $inAll);
                     } else $addLine($id, $price, $price, 0.0, null, $q);
                 }
+                if ($book) $lines = cart_round($lines);   // Book: full rupees
                 // A cart with items of more than one category is split exactly like on the Scan & Delivery page: every category gets its OWN order (every report by category stays exact),
                 // all of them tied together by one group id. The first order keeps the code the customer sees. (Without the group column the whole cart is one order, filed under the first category.)
                 $parts = [];
@@ -217,6 +218,8 @@ try {
             }
             else { $pk = isset($packWant[$id]) ? round((float)$db[$id]['pack_charge'], 2) : 0.0; $addLine($id, round((float)$db[$id]['price'] + $pk, 2), round((float)$db[$id]['price'], 2), 0.0, null, $q, $pk); }
         }
+
+        if ($book) $lines = cart_round($lines);   // Book: full rupees
 
         $code = (string)($in['code'] ?? '');
         if (!valid_order_code($code) || order_code_exists($pdo, $code)) $code = gen_order_code($pdo);

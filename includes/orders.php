@@ -14,6 +14,7 @@ function seller_scope_sql(bool $pendingOnly = false, bool $suspected = false): s
 }
 /** The same rule as seller_scope_sql() for the orders of ONE business day (the counter's lists): the items this seller has on that day are looked up once,
  *  so the database does not have to work them out again for every order (with 20000 orders a day that took seconds). No placeholders. */
+function serving_scan_only(): bool { return setting_get('serving_scan_only', '0') === '1'; }   // Settings > Other setting. ON = the Serving gives items only from an opened coupon (scan / code); Pending and All orders show only the counts
 function seller_day_scope_sql(PDO $pdo, int $sellerId, string $day, bool $pendingOnly = false): string {
     $q = $pdo->prepare('SELECT i.id FROM (SELECT ? AS sid) p JOIN items i ON i.event_id = ' . (int)ev() . ' WHERE ' . eff_seller_sql('i.id', '?', 'p.sid'));
     $q->execute(array_merge([$sellerId], array_fill(0, substr_count(eff_seller_sql('i.id', '?', 'p.sid'), '?'), $day)));

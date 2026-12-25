@@ -70,9 +70,14 @@ const OMS = (() => {
   let printQ = Promise.resolve();
   function printReceipt(o) { return printQ = printQ.then(() => printOne(o)).catch(() => {}); }
   const printOne = o => new Promise(finished => {
+    if (o.book) {   // the piece that carries the round-off has a line of its own in the order: on the slip it is shown together with the other pieces of the same book
+      const by = {}, k = i => [i.name, i.list, i.disc, i.combo, i.pack].join('|');
+      const it = []; o.items.forEach(i => { const m = by[k(i)]; if (m) { m.price = (m.price * m.qty + i.price * i.qty) / (m.qty + i.qty); m.qty += i.qty; } else it.push(by[k(i)] = {...i}); });
+      o = {...o, items: it};
+    }
     const rc = document.getElementById('receipt');
     const dnote = i => (i.disc > 0 ? ' · ' + (i.combo ? '🎁 ' + esc(i.combo) + ' ' : '') + '−' + (+i.disc) + '%' : '');   // Book: only the discount %
-    const gross = i => (i.list != null && i.list > 0 && i.disc > 0) ? Math.round((i.list + (i.pack || 0)) * 100) / 100 : i.price;   // Book: the ORIGINAL price of one piece (before the discount, packing included); the slip shows this, never the discounted one
+    const gross = i => (i.list != null && i.list > 0 && (i.disc > 0 || o.book)) ? Math.round((i.list + (i.pack || 0)) * 100) / 100 : i.price;   // Book: the ORIGINAL price of one piece (before the discount, packing included); the slip shows this, never the discounted one
     const saved = o.items.reduce((a, i) => a + (gross(i) - i.price) * i.qty, 0);
     const grossTotal = o.items.reduce((a, i) => a + gross(i) * i.qty, 0);
     const bk = !!o.book;   // Book stall: no FSSAI picture, a QR in its place, no coupon names on the slip; every free coupon comes out on its own slip with its name in the middle

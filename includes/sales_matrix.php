@@ -40,12 +40,42 @@ function matrix_cats_raw(array $g): array { $c = $g['cat'] ?? ''; return is_stri
 function matrix_item(array $g): int { return max(0, (int)($g['item'] ?? 0)); }
 /** Satsang Sahitya Store (Book) only: 'all' = every sale, 'split' = every sale + two columns (in combo / without combo) between the stalls and the total, 'combo' = only the pieces sold inside a combo, 'nocombo' = only the pieces sold outside a combo */
 function matrix_ctype(array $g): string { $c = (string)($g['ctype'] ?? ''); return (in_array($c, ['combo', 'nocombo', 'split'], true) && function_exists('is_book') && is_book()) ? $c : 'all'; }
+/** Satsang Sahitya Store (Book), super admin only: ?rep=half = the half report - only item, stalls and sold count, no rate, no amounts, nothing below. Else the full report as always. */
+function matrix_half(array $g): bool { return ($g['rep'] ?? '') === 'half' && function_exists('is_book') && is_book() && (current_user()['role'] ?? '') === 'super_admin'; }
+/** the two keys Full report / Half report. $keep = everything that stays in the address */
+function matrix_rep_keys(bool $half, array $keep): string {
+    $l = fn(string $r) => e('?' . http_build_query(array_filter(['rep' => $r] + $keep, fn($v) => $v !== '')));
+    return '<nav class="cat-tabs"><a href="' . $l('') . '" class="' . ($half ? '' : 'on') . '">' . e(t('mx.rep_full')) . '</a><a href="' . $l('half') . '" class="' . ($half ? 'on' : '') . '">' . e(t('mx.rep_half')) . '</a></nav>';
+}
+/** counts of the last row of the half report: [stall / date => pieces] and the sum of all */
+function matrix_half_totals(array $m): array {
+    $per = []; foreach ($m['stalls'] as $s) $per[$s['id']] = array_sum(array_map(fn($it) => (int)$it['per'][$s['id']], $m['items']));
+    return [$per, array_sum(array_column($m['items'], 'qty')), array_sum(array_column($m['items'], 'cq')), array_sum(array_column($m['items'], 'nq'))];
+}
+function render_half_matrix(array $m): void {
+    $n = count($m['stalls']); $sp = !empty($m['split']); $rg = ($m['mode'] ?? '') === 'range'; [$per, $all, $cq, $nq] = matrix_half_totals($m); ?>
+<div class="st-wrap"><table class="matrix">
+  <thead>
+    <tr><th rowspan="2" class="l"><?= e(t('th.item')) ?></th><th colspan="<?= max(1, $n) ?>"><?= e($m['colhead'] ?? t('common.stall')) ?></th><?php if ($sp): ?><th rowspan="2"><?= e(t('ct.in_combo')) ?></th><th rowspan="2"><?= e(t('ct.no_combo')) ?></th><?php endif; ?><th rowspan="2"><?= e(t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales')) ?></th></tr>
+    <tr><?php foreach ($m['stalls'] as $s): ?><th><?= e($s['name']) ?></th><?php endforeach; if (!$n): ?><th></th><?php endif; ?></tr>
+  </thead>
+  <tbody>
+  <?php foreach ($m['items'] as $it): ?>
+    <tr><td class="l"><?= e($it['name']) ?></td>
+      <?php foreach ($m['stalls'] as $s): ?><td class="num"><?= ($v = (int)$it['per'][$s['id']]) ? $v : ($rg ? '' : 0) ?></td><?php endforeach; if (!$n): ?><td></td><?php endif; ?>
+      <?php if ($sp): ?><td class="num"><?= (int)$it['cq'] ?></td><td class="num"><?= (int)$it['nq'] ?></td><?php endif; ?><td class="num"><?= (int)$it['qty'] ?></td></tr>
+  <?php endforeach; ?>
+    <tr class="sum b"><td class="l"><?= e(t('common.total')) ?></td><?php foreach ($m['stalls'] as $s): ?><td class="num"><?= $per[$s['id']] ?></td><?php endforeach; if (!$n): ?><td></td><?php endif; ?>
+      <?php if ($sp): ?><td class="num"><?= $cq ?></td><td class="num"><?= $nq ?></td><?php endif; ?><td class="num"><?= $all ?></td></tr>
+  </tbody>
+</table></div>
+<?php }
 /** report views under the category chips: '' = everything, or one / several of 'sold' (only what was sold), 'unsold', 'susp' (the open packets as an item list), e.g. 'sold,unsold' */
 function matrix_views(): array { return ['sold' => 'view.sold'] + (seller_role_on() ? ['unsold' => 'view.unsold'] : []) + (suspect_on() ? ['susp' => 'view.susp'] : []); }
 function matrix_view(array $g): string { $v = $g['view'] ?? ''; return is_string($v) ? implode(',', array_intersect(array_keys(matrix_views()), explode(',', $v))) : ''; }
 /** The two chip rows of the report: several chips of a row can be ON together; "All" clears its row. $keep = the parameters that stay in the address, $item = the picked item (dropped when the categories change).
  *  The page opens once, a moment after the last click; without JavaScript every chip is a normal link that switches only itself. */
-function matrix_chips(array $cats, string $cat, string $view, array $keep, string $item = ''): string {
+function matrix_chips(array $cats, string $cat, string $view, array $keep, string $item = '', bool $views = true): string {
     $row = function (string $p, array $opts, string $sel, string $all) use ($cat, $view, $keep, $item): string {
         $on = $sel === '' ? [] : explode(',', $sel);
         $link = function (array $s) use ($p, $cat, $view, $keep, $item) { $q = [$p => implode(',', $s)] + ['cat' => $cat, 'view' => $view] + $keep + ($p === 'view' ? ['item' => $item] : []); return '?' . http_build_query(array_filter($q, fn($v) => $v !== '')); };
@@ -56,7 +86,7 @@ function matrix_chips(array $cats, string $cat, string $view, array $keep, strin
     $co = []; foreach ($cats as $c) $co[$c] = [cat_icon($c) . ' ' . e(cat_name($c)), cat_is_on($c) ? '' : ' off'];
     $vo = array_map(fn($l) => [e(t($l)), ''], matrix_views());
     $base = json_encode(['keep' => array_filter($keep, fn($v) => $v !== ''), 'item' => $item], JSON_HEX_TAG | JSON_HEX_AMP);
-    return $row('cat', $co, $cat, t('cat.all')) . $row('view', $vo, $view, t('view.all')) . '<script>(function () {
+    return $row('cat', $co, $cat, t('cat.all')) . ($views ? $row('view', $vo, $view, t('view.all')) : '') . '<script>(function () {
   var B = ' . $base . ', R = document.querySelectorAll(".mchips"), T, catChanged = false;
   function on(n) { return [].slice.call(n.querySelectorAll("a.on")).map(function (a) { return a.dataset.k; }).filter(Boolean); }
   R.forEach(function (n) { n.addEventListener("click", function (ev) {
@@ -308,25 +338,30 @@ function sales_matrix_xlsx(array $m, string $filename): void {
     $x = fn($v) => htmlspecialchars(preg_replace('/[^\P{C}\n]/u', '', (string)$v), ENT_XML1 | ENT_QUOTES, 'UTF-8');
     $col = function (int $i): string { $s = ''; for ($i++; $i > 0; $i = intdiv($i - 1, 26)) $s = chr(65 + ($i - 1) % 26) . $s; return $s; };
     // styles: 0 normal, 1 title, 2 italic, 3 header (bold, centre, border), 4 text bordered, 5 integer bordered, 6 money bordered, 7 money bold bordered, 8 label bold right bordered, 9 label right bordered
+    $half = !empty($m['half']);   // half report: no rate, no amount, no summary lines
     $rows = []; $merges = []; $n = max(1, count($m['stalls'])); $x2 = !empty($m['split']) ? 2 : 0; $n2 = $n + $x2; $last = $n2 + 3;   // 0-based index of the Amount column
     $put = function (int $r, int $c, $v, int $s) use (&$rows) { $rows[$r][$c] = [$v, $s]; };
     $r = 0; $put($r, 0, report_brand() . ' — ' . t('rep.heading'), 1); $r++;
     $put($r, 0, t('exp.period') . ': ' . matrix_period($m), 2); $r += 2;
     $h1 = $r; $put($r, 0, t('th.item'), 3); $put($r, 1, $m['colhead'] ?? t('common.stall'), 3); for ($c = 2; $c <= $n; $c++) $put($r, $c, '', 3);
-    $put($r, $n2 + 1, t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales'), 3); $put($r, $n2 + 2, t('th.rate'), 3); $put($r, $n2 + 3, t('th.amount'), 3);
+    $put($r, $n2 + 1, t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales'), 3); if (!$half) { $put($r, $n2 + 2, t('th.rate'), 3); $put($r, $n2 + 3, t('th.amount'), 3); }
     if ($x2) { $put($r, $n + 1, t('ct.in_combo'), 3); $put($r, $n + 2, t('ct.no_combo'), 3); }
     $r++; $put($r, 0, '', 3); foreach ($m['stalls'] as $i => $s) $put($r, 1 + $i, $s['name'], 3); if (!$m['stalls']) $put($r, 1, '', 3);
-    $put($r, $n2 + 1, '', 3); $put($r, $n2 + 2, '', 3); $put($r, $n2 + 3, '', 3); if ($x2) { $put($r, $n + 1, '', 3); $put($r, $n + 2, '', 3); }
+    $put($r, $n2 + 1, '', 3); if (!$half) { $put($r, $n2 + 2, '', 3); $put($r, $n2 + 3, '', 3); } if ($x2) { $put($r, $n + 1, '', 3); $put($r, $n + 2, '', 3); }
     $merges[] = 'A' . ($h1 + 1) . ':A' . ($h1 + 2); if ($n > 1) $merges[] = 'B' . ($h1 + 1) . ':' . $col($n) . ($h1 + 1);
-    foreach ($x2 ? [$n + 1, $n + 2, $n2 + 1, $n2 + 2, $n2 + 3] : [$n + 1, $n + 2, $n + 3] as $c) $merges[] = $col($c) . ($h1 + 1) . ':' . $col($c) . ($h1 + 2);
+    foreach ($half ? range($n + 1, $n2 + 1) : ($x2 ? [$n + 1, $n + 2, $n2 + 1, $n2 + 2, $n2 + 3] : [$n + 1, $n + 2, $n + 3]) as $c) $merges[] = $col($c) . ($h1 + 1) . ':' . $col($c) . ($h1 + 2);
     $r++;
     foreach ($m['items'] as $k => $it) {
         $put($r, 0, $it['name'], 4);
         foreach ($m['stalls'] as $i => $s) { $v = (int)$it['per'][$s['id']]; if ($v || ($m['mode'] ?? '') !== 'range') $put($r, 1 + $i, $v, 5); else $put($r, 1 + $i, '', 4); }
         if (!$m['stalls']) $put($r, 1, '', 4);
-        $put($r, $n2 + 1, (int)$it['qty'], 5); $put($r, $n2 + 2, (float)$it['rate'], 6); $put($r, $n2 + 3, (float)$it['amt'], 6); if ($x2) { $put($r, $n + 1, (int)$it['cq'], 5); $put($r, $n + 2, (int)$it['nq'], 5); } $r++;
+        $put($r, $n2 + 1, (int)$it['qty'], 5); if (!$half) { $put($r, $n2 + 2, (float)$it['rate'], 6); $put($r, $n2 + 3, (float)$it['amt'], 6); } if ($x2) { $put($r, $n + 1, (int)$it['cq'], 5); $put($r, $n + 2, (int)$it['nq'], 5); } $r++;
     }
-    if (($m['mode'] ?? '') === 'range') {   // total amount per date
+    if ($half) {   // the last row: the total count
+        [$hp, $hAll, $hc, $hn] = matrix_half_totals($m); $put($r, 0, t('common.total'), 8); if (!$m['stalls']) $put($r, 1, '', 4);
+        foreach ($m['stalls'] as $i => $s) $put($r, 1 + $i, (int)$hp[$s['id']], 10);
+        if ($x2) { $put($r, $n + 1, (int)$hc, 10); $put($r, $n + 2, (int)$hn, 10); } $put($r, $n2 + 1, (int)$hAll, 10); $r++;
+    } elseif (($m['mode'] ?? '') === 'range') {   // total amount per date
         $put($r, 0, t('common.total'), 8);
         foreach ($m['stalls'] as $i => $s) $put($r, 1 + $i, (float)($m['daytot'][$s['id']] ?? 0), 7);
         $put($r, $n2 + 1, (float)$m['sub'], 7); $put($r, $n2 + 2, '', 4); $put($r, $n2 + 3, '', 4); $r++;
@@ -335,8 +370,8 @@ function sales_matrix_xlsx(array $m, string $filename): void {
         for ($c = 0; $c <= $n2 + 2; $c++) $put($r, $c, $c === $n2 + 2 ? $lab : '', $bold ? 8 : 9);
         $put($r, $n2 + 3, $v, $bold ? 7 : 6); $merges[] = 'A' . ($r + 1) . ':' . $col($n2 + 2) . ($r + 1); $r++;
     };
-    foreach (matrix_summary_lines($m) as [$lab, $val, $bold]) $sum($lab, (float)$val, (bool)$bold);
-    if (seller_role_on() && empty($m['filtered'])) { $r++; $sum(t('mx.unsold'), (float)$m['unsold'], true); $r++; $sum(t('mx.unsold_pack'), (float)($m['unsold_pack'] ?? 0), false); }   // Serving OFF: no unsold row
+    if (!$half) foreach (matrix_summary_lines($m) as [$lab, $val, $bold]) $sum($lab, (float)$val, (bool)$bold);
+    if (!$half && seller_role_on() && empty($m['filtered'])) { $r++; $sum(t('mx.unsold'), (float)$m['unsold'], true); $r++; $sum(t('mx.unsold_pack'), (float)($m['unsold_pack'] ?? 0), false); }   // Serving OFF: no unsold row
 
     $data = '';
     foreach ($rows as $ri => $cells) {
@@ -359,7 +394,7 @@ function sales_matrix_xlsx(array $m, string $filename): void {
         . '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEF3F6"/><bgColor indexed="64"/></patternFill></fill></fills>'
         . '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' . $bd . '</borders>'
         . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-        . '<cellXfs count="10"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+        . '<cellXfs count="11"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
         . '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
         . '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
         . '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
@@ -368,7 +403,7 @@ function sales_matrix_xlsx(array $m, string $filename): void {
         . '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
         . '<xf numFmtId="164" fontId="1" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"/>'
         . '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>'
-        . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+        . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf><xf numFmtId="1" fontId="1" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
     $tmp = tempnam(sys_get_temp_dir(), 'smx');
     $zip = new ZipArchive(); $zip->open($tmp, ZipArchive::OVERWRITE | ZipArchive::CREATE);
     $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');

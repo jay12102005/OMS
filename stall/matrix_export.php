@@ -14,8 +14,9 @@ else {
 $chk = $pdo->prepare("SELECT id FROM stalls WHERE event_id = " . ev() . " AND type = 'food' AND id IN (" . implode(',', array_fill(0, max(1, count($ids)), '?')) . ')'); $chk->execute($ids ?: [0]);
 $ids = array_map('intval', $chk->fetchAll(PDO::FETCH_COLUMN));
 $m = sales_matrix($pdo, $ids, $from, $to, matrix_mode($_GET), matrix_cat($_GET), matrix_item($_GET), matrix_src($_GET), matrix_ctype($_GET));
+$m['half'] = matrix_half($_GET);   // book section, super admin: only the sold counts
 $tag = ($from === $to ? $from : $from . '_to_' . $to) . (count($ids) === 1 ? '-stall' . $ids[0] : (!empty($sel) ? '-stalls-' . implode('-', $ids) : '-all-stalls')) . (matrix_cat($_GET) !== '' ? '-' . str_replace(',', '-', matrix_cat($_GET)) : '');
-if (($_GET['format'] ?? 'xlsx') === 'xlsx') sales_matrix_xlsx($m, 'sales-report-' . $tag . '.xlsx');
+if (($_GET['format'] ?? 'xlsx') === 'xlsx') sales_matrix_xlsx($m, 'sales-report-' . ($m['half'] ? 'half-' : '') . $tag . '.xlsx');
 bk_hook('matrix', $m);
 ?><!DOCTYPE html>
 <html lang="<?= e(current_lang()) ?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -32,4 +33,4 @@ table.matrix{border-collapse:collapse;width:100%;margin-top:.6rem}.matrix th,.ma
 <div class="bar"><span><?= e(t('rep.heading')) ?></span><button onclick="window.print()"><?= e(t('exp.print_btn')) ?></button></div>
 <div class="page"><h1><?= e(report_brand()) ?> — <?= e(t('rep.heading')) ?></h1>
 <div class="muted"><?= e(t('exp.period')) ?>: <?= e(matrix_period($m)) ?> · <?= e(t('exp.generated')) ?>: <?= e(fmt_dt(now_ts())) ?></div>
-<?php render_sales_matrix($m); ?></div></body></html>
+<?php if ($m['half']) render_half_matrix($m); else render_sales_matrix($m); ?></div></body></html>

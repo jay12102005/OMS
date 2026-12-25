@@ -193,6 +193,10 @@
     h += outRows.join('');
     h += ids.filter(id => !(BOOK && totIn(id) > 0)).map(id => line(id)).join('');   // not inside any formed combo = a plain item (its own discount)
     if (BOOK) { fitCc(); const gv = COUPONS.filter(p => cc[p.id]).map(p => `${esc(p.name)} × ${cc[p.id]}`).join(', '); if (gv) h += `<div class="grp-note">🎟 ${gv}</div>`; }
+    if (BOOK) {   // the whole cart in full rupees, same rule as cart_round() on the server: 120.50 -> 121.00
+      const full = Math.floor(r2(ta) + 0.5), d = r2(full - ta); ta = full;
+      if (Math.abs(d) > 0.004) h += `<div class="cart-line"><div class="cl-name"><small>${esc(t('js.round_off'))}</small></div><div class="cl-total">${d > 0 ? '+' : '−'}${money(Math.abs(d))}</div></div>`;
+    }
     if (BOOK && h && ls - ta > 0.004) h += `<div class="save-note">💚 ${esc(t('rec.you_saved'))}: <b>${money(ls - ta)}</b></div>`;
     el.cart.innerHTML = h || `<p class="empty">${esc(t('sum.empty'))}</p>`;
     curTotal = ta;

@@ -73,6 +73,13 @@
     $('countInfo').textContent = total ? t(filter === 'open' ? 'sales.count_pending' : 'sales.count_total', {total}) + (total > orders.length ? t('sales.count_latest', {n: orders.length}) : '') : '';
   }
 
+  // Settings > Other setting "deliver only by scan" ON: only the numbers, no coupons and no Delivery button
+  function renderCounts(r) {
+    const box = (k, n) => `<div class="stat"><span>${esc(t(k))}</span><b>${n}</b></div>`;
+    shown = ''; $('countInfo').textContent = '';
+    listEl.innerHTML = `<div class="stats">${filter === 'open' ? box('sales.cnt_pending', r.total) + box('sales.cnt_all', r.all) : box('sales.cnt_all', r.total)}</div><p class="muted small">${esc(t('sales.scan_only_note'))}</p>`;
+  }
+
   async function refresh() {
     if (filter === 'scan') return;
     const no = ++reqNo, view = () => [filter, q, limit, dayIn.value].join('|'), asked = view();
@@ -80,10 +87,10 @@
       const r = await get(`${API}?action=list&status=${filter}&q=${encodeURIComponent(q)}&limit=${limit}&day=${encodeURIComponent(dayIn.value || '')}`);
       if (no < applied || asked !== view()) return;
       applied = no;
-      const json = JSON.stringify([r.orders, r.total]);
+      const json = JSON.stringify([r.orders, r.total, r.count_only, r.all]);
       if (filter === 'open' && !q && lastTotal !== null && r.total > lastTotal) toast(t('sales.new_orders', {n: r.total - lastTotal}), 'success');
       lastTotal = (filter === 'open' && !q) ? r.total : null;
-      if (json !== lastJson && !typing() && !delivering) { lastJson = json; renderList(r.orders, r.total); }   // only when changed, and not while typing
+      if (json !== lastJson && !typing() && !delivering) { lastJson = json; if (r.count_only) renderCounts(r); else renderList(r.orders, r.total); }   // only when changed, and not while typing
       updated.textContent = new Date().toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
       document.body.classList.remove('offline');
     } catch (e) { document.body.classList.add('offline'); updated.textContent = t('sales.offline'); }
@@ -137,7 +144,7 @@
     if (!await askDeliver(cardEl.dataset.code, b.closest('tr').querySelector('.c-item b').textContent, qty)) { delivering--; b.disabled = false; return; }
     const key = id + '|' + qty + '|' + max, rid = rids[key] = rids[key] || newRid();
     try {
-      const r = await postSafe(`${API}?action=deliver`, {item_id: +id, qty, rid});
+      const r = await postSafe(`${API}?action=deliver`, {item_id: +id, qty, rid, src: inList ? 'list' : 'scan'});
       delete rids[key];
       delete draft[id];
       toast(t('sales.delivered_toast', {n: qty}), 'success');

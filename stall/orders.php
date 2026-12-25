@@ -40,27 +40,34 @@ $dCat = implode(',', $dPick);
 $dRows = ($offHere && ($dView || $dPick || $rawCat === '')) ? direct_summary($pdo, $mIds, $mFrom, $mTo, $dCat) : [];   // All view: the direct categories are added under the sales sheet
 $itemOpts = item_options($pdo, $rawCat);
 $itemSel = item_pick($pdo, $_GET['item'] ?? ''); $srcSel = matrix_src($_GET); $ctSel = matrix_ctype($_GET);
-$viewSel = matrix_view($_GET);
+$half = matrix_half($_GET); $viewSel = $half ? '' : matrix_view($_GET);   // half report: only the sold counts
 $matrix = sales_matrix($pdo, $mIds, $mFrom, $mTo, matrix_mode($_GET), $mCat, (int)($itemSel['id'] ?? 0), $srcSel, $ctSel);
-$mxQuery = http_build_query(array_filter(['date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '', 'cat' => $mCat, 'item' => (int)($itemSel['id'] ?? 0), 'src' => $srcSel === 'godown' ? 'godown' : '', 'ctype' => $ctSel === 'all' ? '' : $ctSel, 'view' => $viewSel, 'stall' => $allMode ? implode(',', $pick) : (int)$stall['id']], fn($v) => $v !== ''));
+$mxQuery = http_build_query(array_filter(['date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '', 'cat' => $mCat, 'item' => (int)($itemSel['id'] ?? 0), 'src' => $srcSel === 'godown' ? 'godown' : '', 'ctype' => $ctSel === 'all' ? '' : $ctSel, 'view' => $viewSel, 'rep' => $half ? 'half' : '', 'stall' => $allMode ? implode(',', $pick) : (int)$stall['id']], fn($v) => $v !== ''));
 $mxUrl = fn(string $f) => url('stall/matrix_export.php?' . $mxQuery . ($mxQuery ? '&' : '') . 'format=' . $f);
-$pickKeep = ['date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '', 'cat' => $rawCat, 'view' => $viewSel];   // another stall: the dates and the buttons stay
+$pickKeep = ['date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '', 'cat' => $rawCat, 'view' => $viewSel, 'rep' => $half ? 'half' : ''];   // another stall: the dates and the buttons stay
+$repKeys = is_book() && $me['role'] === 'super_admin' ? matrix_rep_keys($half, ['stall' => $allMode ? $stallP : (string)$stall['id'], 'item' => (string)($itemSel['id'] ?? ''), 'src' => $srcSel === 'godown' ? 'godown' : '', 'ctype' => $ctSel === 'all' ? '' : $ctSel] + $pickKeep) : '';
 if ($allMode) {   // all (or several) stalls: the sales sheet only (the detailed tables below are per stall)
     render_header(t('rep.title'), 'orders');
     render_stall_pick($food, $pick, $pickKeep);
     ?>
 <div class="page-head"><h1 class="page-title"><?= e(t('rep.heading')) ?></h1>
   <?= export_bar([[t('exp.excel_s'), $mxUrl('xlsx')], [t('exp.pdf_s'), $mxUrl('pdf'), true]]) ?></div>
-<?= matrix_chips($chipCats, $rawCat, $viewSel, ['stall' => $stallP, 'date' => (string)($_GET['date'] ?? ''), 'from' => (string)($_GET['from'] ?? ''), 'to' => (string)($_GET['to'] ?? '')], (string)($itemSel['id'] ?? '')) ?>
+<?= $repKeys ?><?= matrix_chips($chipCats, $rawCat, $viewSel, ['stall' => $stallP, 'date' => (string)($_GET['date'] ?? ''), 'from' => (string)($_GET['from'] ?? ''), 'to' => (string)($_GET['to'] ?? ''), 'rep' => $half ? 'half' : ''], (string)($itemSel['id'] ?? ''), !$half) ?>
 <?php if (!empty($matrix['combined'])): ?><div class="alert alert-info cat-note">ℹ️ <?= e(t('rep.combined_note', ['cats' => $matrix['combined']])) ?></div><?php endif; ?>
 <form method="get" class="card filters">
-  <input type="hidden" name="stall" value="<?= e($stallP) ?>"><input type="hidden" name="cat" value="<?= e($rawCat) ?>"><input type="hidden" name="view" value="<?= e($viewSel) ?>">
+  <input type="hidden" name="stall" value="<?= e($stallP) ?>"><input type="hidden" name="cat" value="<?= e($rawCat) ?>"><input type="hidden" name="view" value="<?= e($viewSel) ?>"><?php if ($half): ?><input type="hidden" name="rep" value="half"><?php endif; ?>
   <label class="field"><span><?= e(t('rep.f_date')) ?></span><input type="date" name="date" value="<?= e($_GET['date'] ?? '') ?>"></label>
   <label class="field"><span><?= e(t('rep.from')) ?></span><input type="date" name="from" value="<?= e($mFrom) ?>"></label>
   <label class="field"><span><?= e(t('rep.to')) ?></span><input type="date" name="to" value="<?= e($mTo) ?>"></label>
   <?= item_filter_field($itemOpts, (int)($itemSel['id'] ?? 0), $srcSel, $ctSel) ?>
-  <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.apply')) ?></button><a class="btn btn-ghost" href="<?= e(url('stall/orders.php?stall=' . $stallP)) ?>"><?= e(t('common.reset')) ?></a></div>
+  <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.apply')) ?></button><a class="btn btn-ghost" href="<?= e(url('stall/orders.php?stall=' . $stallP . ($half ? '&rep=half' : ''))) ?>"><?= e(t('common.reset')) ?></a></div>
 </form>
+<?php if ($half && !$dView): ?>
+<section class="card">
+  <div class="st-head"><h2><?= e(t('mx.title')) ?> <span class="muted small">· <?= e(matrix_period($matrix)) ?></span></h2></div>
+  <?php render_half_matrix($matrix); ?>
+</section>
+<?php render_footer(); exit; endif; ?>
 <?php if ($dView): render_direct_summary($dRows, matrix_period($matrix)); else: ?>
 <section class="card">
   <div class="st-head"><h2><?= e(t('mx.title')) ?> <span class="muted small">· <?= e(matrix_period($matrix)) ?></span></h2></div>
@@ -100,20 +107,26 @@ render_header(t('rep.title'), 'orders');
 if ($me['role'] === 'super_admin') render_stall_pick($food, [(int)$stall['id']], $pickKeep); else render_stall_bar($me, $stall, 'orders');
 ?>
 <div class="page-head"><h1 class="page-title"><?= e(t('rep.heading')) ?></h1>
-  <?= export_bar(array_merge([[t('exp.excel_s'), $mxUrl('xlsx')], [t('exp.pdf_s'), $mxUrl('pdf'), true]], cash_role_on() ? [[t('exp.cash_excel'), $cashXlsx]] : [])) ?></div>
-<?= matrix_chips($chipCats, $rawCat, $viewSel, ['stall' => $me['role'] === 'super_admin' ? (string)$sid : '', 'date' => (string)($_GET['date'] ?? ''), 'from' => (string)($_GET['from'] ?? ''), 'to' => (string)($_GET['to'] ?? '')], (string)($itemSel['id'] ?? '')) ?>
+  <?= export_bar(array_merge([[t('exp.excel_s'), $mxUrl('xlsx')], [t('exp.pdf_s'), $mxUrl('pdf'), true]], cash_role_on() && !$half ? [[t('exp.cash_excel'), $cashXlsx]] : [])) ?></div>
+<?= $repKeys ?><?= matrix_chips($chipCats, $rawCat, $viewSel, ['stall' => $me['role'] === 'super_admin' ? (string)$sid : '', 'date' => (string)($_GET['date'] ?? ''), 'from' => (string)($_GET['from'] ?? ''), 'to' => (string)($_GET['to'] ?? ''), 'rep' => $half ? 'half' : ''], (string)($itemSel['id'] ?? ''), !$half) ?>
 <?php if (!empty($matrix['combined'])): ?><div class="alert alert-info cat-note">ℹ️ <?= e(t('rep.combined_note', ['cats' => $matrix['combined']])) ?></div><?php endif; ?>
 <form method="get" class="card filters">
-  <input type="hidden" name="stall" value="<?= $sid ?>"><input type="hidden" name="cat" value="<?= e($rawCat) ?>"><input type="hidden" name="view" value="<?= e($viewSel) ?>">
+  <input type="hidden" name="stall" value="<?= $sid ?>"><input type="hidden" name="cat" value="<?= e($rawCat) ?>"><input type="hidden" name="view" value="<?= e($viewSel) ?>"><?php if ($half): ?><input type="hidden" name="rep" value="half"><?php endif; ?>
   <label class="field"><span><?= e(t('rep.f_date')) ?></span><input type="date" name="date" value="<?= e($_GET['date'] ?? '') ?>"></label>
   <label class="field"><span><?= e(t('rep.from')) ?></span><input type="date" name="from" value="<?= e($mFrom) ?>"></label>
   <label class="field"><span><?= e(t('rep.to')) ?></span><input type="date" name="to" value="<?= e($mTo) ?>"></label>
   <?= item_filter_field($itemOpts, (int)($itemSel['id'] ?? 0), $srcSel, $ctSel) ?>
-  <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.apply')) ?></button><a class="btn btn-ghost" href="<?= e(url('stall/orders.php' . ($me['role'] === 'super_admin' ? '?stall=' . $sid : ''))) ?>"><?= e(t('common.reset')) ?></a></div>
+  <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.apply')) ?></button><a class="btn btn-ghost" href="<?= e(url('stall/orders.php' . ($me['role'] === 'super_admin' ? '?stall=' . $sid . ($half ? '&rep=half' : '') : ''))) ?>"><?= e(t('common.reset')) ?></a></div>
 </form>
 <p class="muted small"><?= e(t('rep.bday_note', ['time' => day_start_label()])) ?></p>
 <?php if ($offHere && !$dView): ?><div class="alert alert-info cat-note">ℹ️ <?= e(t('cset.counted_diff', ['cats' => $onNames ?: '—'])) ?></div><?php endif; ?>
 
+<?php if ($half && !$dView): ?>
+<section class="card">
+  <div class="st-head"><h2><?= e(t('mx.title')) ?> <span class="muted small">· <?= e(matrix_period($matrix)) ?></span></h2></div>
+  <?php render_half_matrix($matrix); ?>
+</section>
+<?php render_footer(); exit; endif; ?>
 <?php if ($dView): render_direct_summary($dRows, matrix_period($matrix)); else: ?>
 <section class="card">
   <div class="st-head"><h2><?= e(t('mx.title')) ?> <span class="muted small">· <?= e(matrix_period($matrix)) ?></span></h2></div>

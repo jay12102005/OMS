@@ -1,10 +1,11 @@
 <?php
-// Super admin: Other setting. Self order and Suspected refund: each ON / OFF + the stalls that may use it.
+// Super admin: Other setting. Self order and Suspected refund: each ON / OFF + the stalls that may use it. Serving: deliver only by scan ON / OFF.
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/layout.php';
 require_once __DIR__ . '/../includes/settings_ui.php';
 require_once __DIR__ . '/../includes/self_order.php';
 require_once __DIR__ . '/../includes/suspect_refund.php';
+require_once __DIR__ . '/../includes/orders.php';
 $me = require_login(['super_admin']);
 $pdo = db(); $ready = app_settings_ready();
 $stalls = $pdo->query('SELECT id, name FROM stalls WHERE event_id = ' . ev() . " AND type = 'food' ORDER BY name")->fetchAll();
@@ -21,6 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pick = array_values(array_intersect(array_map('intval', array_column($stalls, 'id')), array_map('intval', (array)($_POST['stalls'] ?? []))));
         setting_set('susp_refund_stalls', implode(',', $pick)); flash(t('cset.saved'));
     }
+    elseif ($a === 'sso_on') { $on = (string)($_POST['on'] ?? '0') === '1'; setting_set('serving_scan_only', $on ? '1' : '0'); flash(t($on ? 'sso.on_done' : 'sso.off_done')); }
     redirect('super/settings_other.php');
 }
 $on = so_on(); $sel = so_stalls();
@@ -58,6 +60,12 @@ settings_tabs('other');
     <button class="btn btn-primary"><?= e(t('common.save')) ?></button>
   </form>
   <?php endif; ?>
+</section>
+<?php $cOn = serving_scan_only(); ?>
+<section class="card">
+  <h2 class="gd-head"><span>📷 <?= e(t('sso.title')) ?></span>
+    <form method="post" class="gd-sw"><?= csrf_field() ?><input type="hidden" name="action" value="sso_on"><input type="hidden" name="on" value="<?= $cOn ? '0' : '1' ?>"><button class="gd-btn <?= $cOn ? 'on' : 'off' ?>"><i></i><span><?= e(t($cOn ? 'gd.on' : 'gd.off')) ?></span></button></form></h2>
+  <p class="muted small"><?= e(t('sso.set_note')) ?></p>
 </section>
 <?php endif; ?>
 <?php render_footer(); ?>

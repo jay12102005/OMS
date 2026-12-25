@@ -27,6 +27,13 @@ try {
         if ($q !== '') { $where .= ' AND (LOWER(o.order_code) LIKE ? OR u.name LIKE ?' . (ogrp_ready() ? ' OR (o.group_id IS NOT NULL AND o.group_id IN (SELECT g.group_id FROM orders g WHERE LOWER(g.order_code) LIKE ?))' : '') . ')'; $params[] = '%' . strtolower($q) . '%'; $params[] = '%' . $q . '%'; if (ogrp_ready()) $params[] = '%' . strtolower($q) . '%'; }   // (the event filter is inside seller_scope_sql)
         if ($status !== 'open') { [$d1, $d2] = day_window($day); $where .= ' AND o.created_at >= ? AND o.created_at < ?'; $params[] = $d1; $params[] = $d2; }   // All orders: one day (today by default)
         else { $where .= ' AND o.created_at >= ?'; $params[] = today_start(); }   // Pending: only today's coupons (a new day starts new); an older one is found by its code or in All orders with its date
+        if (serving_scan_only()) {   // only the counts, never the coupons: nothing can be delivered from a list
+            $c = $pdo->prepare("SELECT COUNT(*) FROM orders o JOIN users u ON u.id = o.user_id WHERE $where"); $c->execute($params); $n = (int)$c->fetchColumn(); $out = ['ok' => true, 'orders' => [], 'total' => $n, 'count_only' => true];
+            if ($status === 'open') {   // the Pending page shows both counts of today
+                [$d1, $d2] = day_window($day); $c = $pdo->prepare('SELECT COUNT(*) FROM orders o WHERE ' . seller_day_scope_sql($pdo, (int)$me['id'], $day) . ' AND o.created_at >= ? AND o.created_at < ?'); $c->execute([$d1, $d2]); $out['all'] = (int)$c->fetchColumn();
+            }
+            json_out($out);
+        }
         $limit = max(20, min(500, (int)($_GET['limit'] ?? 100)));
         $c = $pdo->prepare("SELECT COUNT(*) FROM orders o JOIN users u ON u.id = o.user_id WHERE $where"); $c->execute($params);
         $total = (int)$c->fetchColumn();
@@ -75,6 +82,7 @@ try {
 
         $rid = rid_clean($in['rid'] ?? ''); $done = rid_done('deliver', $rid, $itemId . '|' . $qty);
         if ($done) json_out(['ok' => true, 'order' => fetch_orders($pdo, 'o.id = ?', [$done], 'o.id', 1, (int)$me['id'])[0]]);   // the answer of this same delivery was lost: it is not counted twice
+        if (serving_scan_only() && ($in['src'] ?? '') !== 'scan') throw new RuntimeException(t('sales.scan_first'));   // a list that was still open when the switch was turned ON
         for ($try = 0; ; $try++) {
             try {
                 $pdo->beginTransaction();

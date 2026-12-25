@@ -723,6 +723,22 @@ function render_free_coupons(array $rows): void {
     echo '</tbody><tfoot><tr><td><b>' . e(t('common.total')) . '</b></td><td class="r"><b>' . $tot . '</b></td></tr></tfoot></table></section>';
 }
 /** price of one piece after the item discount */
+/** Book: the amount of a whole cart is always full rupees: 120.50 -> 121.00 (.50 and more goes up, less goes down). $lines: the lines of the cart, each with 'unit' (price of one piece), 'q' and 'disc'.
+ *  The difference is put on the price of ONE piece (a line of several pieces gives one piece to a line of its own), so the order total, the cash and every report - all made from the lines - show the same rounded amount. */
+function cart_round(array $lines): array {
+    $sum = round(array_sum(array_map(fn($L) => $L['q'] * $L['unit'], $lines)), 2); $diff = round(floor($sum + 0.5) - $sum, 2);
+    if (abs($diff) < 0.005) return $lines;
+    $best = null; $score = -1;   // best: a discounted piece whose own price has paise, alone in its line
+    foreach ($lines as $k => $L) {
+        if ($L['unit'] + $diff < 0) continue;
+        $s = ($L['disc'] > 0 ? 4 : 0) + (abs($L['unit'] - round($L['unit'])) > 0.004 ? 2 : 0) + ((int)$L['q'] === 1 ? 1 : 0);
+        if ($s > $score) { $score = $s; $best = $k; }
+    }
+    if ($best === null) return $lines;
+    $one = $lines[$best]; $one['q'] = 1; $one['unit'] = round($one['unit'] + $diff, 2); $out = [];
+    foreach ($lines as $k => $L) { if ($k !== $best) { $out[] = $L; continue; } if ($L['q'] > 1) { $L['q']--; $out[] = $L; } $out[] = $one; }
+    return $out;
+}
 function disc_price(float $price, float $pct): float { return round($price * (1 - max(0, min(100, $pct)) / 100), 2); }
 /** the combos a cashier can sell today: today's menu of the category, with the sale price of each item (item discount is NOT added inside a combo) */
 function today_combos(string $cat): array {
