@@ -197,7 +197,49 @@ const OMS = (() => {
     }
   };
   const readerTrack = () => { const v = document.querySelector('#reader video'); const s = v && v.srcObject; return s && s.getVideoTracks ? s.getVideoTracks()[0] : null; };   // the camera of the html5-qrcode reader
-  return {t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, libReady, qr, printReceipt, giveInit, camFocus, readerTrack};
+  /* The quantity of a cart line can be typed (order page, barcode page, Self order). boxes = the lists with the lines; o.set(id, delta) changes the cart and returns false when it is refused (no stock ...);
+     o.redraw() draws the cart again; o.totals = the elements with the total; o.scan(text) = a barcode was scanned into the box; o.done() = after Enter.
+     A book can stand in two lines (in the combo / outside): each line shows its own part, but the opened box shows - and takes - the whole quantity of the item.
+     The typed number counts after Enter, a tap somewhere else, or a short pause. Until then the total shows "…", so an old total is never read as the new one. */
+  function qtyBox(boxes, o) {
+    let busy = false, bad = 0, timer = null;
+    const digits = s => String(s).replace(/[\u0966-\u096f\u0ae6-\u0aef]/g, c => (c.charCodeAt(0) & 0xff) - (c < '\u0a00' ? 0x66 : 0xe6)).trim();
+    const cur = () => { const a = document.activeElement; return a && a.dataset && a.dataset.qty !== undefined && boxes.some(b => b.contains(a)) ? a : null; };
+    const open = a => a.dataset.typed === '1' && a.value !== a.dataset.was;   // something else than the saved quantity stands in the (opened) box
+    const dots = () => o.totals.forEach(x => { x.textContent = '…'; });
+    function commit(a) {
+      clearTimeout(timer);
+      if (!open(a)) { a.value = a.dataset.shown; return true; }
+      const raw = a.value, v = digits(raw), was = +a.dataset.was;
+      busy = true; delete a.dataset.typed; a.value = a.dataset.shown; a.blur(); busy = false;   // from here the box is not "being typed in" any more
+      let ok = true;
+      if (v === '' || v === String(was)) o.redraw();
+      else if (/^\d{1,3}$/.test(v)) ok = o.set(a.dataset.qty, +v - was);
+      else { ok = false; if (o.scan && !/^\d{4}$/.test(v)) o.scan(raw); else toast(t('js.qty_bad'), 'error'); }
+      if (!ok) { bad = Date.now(); o.redraw(); }
+      return ok;
+    }
+    boxes.forEach(b => {
+      b.addEventListener('focusin', e => { if (!busy && e.target.dataset.qty !== undefined && !open(e.target)) { const a = e.target; a.value = a.dataset.was; a.select(); setTimeout(() => { if (cur() === a && a.dataset.typed !== '1') a.select(); }, 0); } });
+      b.addEventListener('input', e => { const a = e.target; if (a.dataset.qty === undefined) return; clearTimeout(timer); a.dataset.typed = '1'; if (open(a)) { dots(); timer = setTimeout(() => { const c = cur(); if (c) commit(c); }, 1500); } else o.redraw(); });
+      b.addEventListener('focusout', e => { if (!busy && e.target.dataset.qty !== undefined) commit(e.target); });
+      b.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.target.dataset.qty === undefined) return; e.preventDefault(); commit(e.target); e.target.blur(); if (o.done) o.done(); });
+    });
+    return {
+      html: (id, shown, n) => `<input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" data-qty="${id}" data-was="${n}" data-shown="${shown}" value="${shown}" aria-label="${esc(t('js.qty_type'))}">`,
+      // around a new drawing of the lines (new stock comes every few seconds): a number that is being typed stays in its box
+      hold() { const a = cur(); busy = true; if (!a) return null; const b = boxes.find(x => x.contains(a)); return {b, id: a.dataset.qty, n: [...b.querySelectorAll(`[data-qty="${a.dataset.qty}"]`)].indexOf(a), v: a.dataset.typed === '1' ? a.value : null, s: a.selectionStart, e: a.selectionEnd}; },
+      back(h) {
+        const l = h ? h.b.querySelectorAll(`[data-qty="${h.id}"]`) : [], a = l[h ? h.n : 0] || l[0];
+        if (a) { a.value = h.v !== null ? h.v : a.dataset.was; if (h.v !== null) a.dataset.typed = '1'; a.focus({preventScroll: true}); if (h.v !== null) { a.setSelectionRange(h.s, h.e); if (open(a)) dots(); } else a.select(); }
+        busy = false;
+      },
+      // before the order is placed: takes over a number that is still being typed. false = it was refused, the order must not go out with the old quantity
+      flush() { const a = cur(); if (a && open(a)) return commit(a); return Date.now() - bad > 800; }
+    };
+  }
+
+  return {t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, libReady, qr, printReceipt, giveInit, camFocus, readerTrack, qtyBox};
 })();
 
 /* DIGITS: a phone / PC keyboard set to Gujarati, Hindi or Arabic can type ૩ ३ ٣ instead of 3. Number boxes then stay empty and text boxes get letters that break prices and counts.

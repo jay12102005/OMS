@@ -114,6 +114,9 @@
     save(); render();
   }
 
+  // the quantity can be typed too (200 pieces = no 200 taps)
+  const qb = OMS.qtyBox([el.lines], {totals: [el.amt], redraw: () => renderCart(), set: (id, d) => { const n = (cart[id] || 0) + d; change(id, d); return (cart[id] || 0) === Math.max(0, n); }});
+
   // Card badges: "Stall stock" (the stall's real stock) and "Unsold" (ordered, not yet delivered). The colour follows what can still be ordered (stock - unsold).
   const stockTag = (s, stopped, total, unsold) => {
     if (stopped) return `<span class="stock stock-out">${esc(t('js.stopped'))}</span>`;
@@ -171,7 +174,7 @@
     const sel = {};   // group id -> split result
     if (BOOK) COMBOS.forEach(g => { if (g.items.some(x => cart[x.item_id])) { const sc0 = split(g); if (sc0.k > 0) sel[g.id] = sc0; } });   // only the combos that are really formed are shown; the rest is sold as plain items
     const outRows = [];   // Book: pieces sold outside the combo, shown below the combo block
-    const qtyBtns = (id, n, i, shown = n) => `<div class="qty qty-sm"><button data-act="dec" data-id="${id}" aria-label="${esc(t('sum.dec'))}">−</button><span>${shown}</span><button data-act="inc" data-id="${id}" aria-label="${esc(t('sum.inc'))}" ${n >= i.stock ? 'disabled' : ''}>+</button></div>`;
+    const qtyBtns = (id, n, i, shown = n) => `<div class="qty qty-sm"><button data-act="dec" data-id="${id}" aria-label="${esc(t('sum.dec'))}">−</button>${qb.html(id, shown, n)}<button data-act="inc" data-id="${id}" aria-label="${esc(t('sum.inc'))}" ${n >= i.stock ? 'disabled' : ''}>+</button></div>`;
     const seen = {}, totIn = id => COMBOS.reduce((s, g) => s + ((sel[g.id] && sel[g.id].inn[id]) || 0), 0);
     const line = (id, g) => {
       const i = byId[id], n = cart[id];
@@ -213,8 +216,10 @@
       if (Math.abs(d) > 0.004) h += `<div class="cart-line"><div class="cl-name"><small>${esc(t('js.round_off'))}</small></div><div class="cl-total">${d > 0 ? '+' : '−'}${money(Math.abs(d))}</div></div>`;
     }
     if (BOOK && h && ls - ta > 0.004) h += `<div class="save-note">💚 ${esc(t('rec.you_saved'))}: <b>${money(ls - ta)}</b></div>`;
+    const typing = qb.hold();
     el.lines.innerHTML = h || `<p class="empty">${esc(t('sum.empty'))}</p>`;
     el.qty.textContent = tq; el.wt.textContent = weight(tw); el.amt.textContent = money(ta);
+    qb.back(typing);
     el.place.disabled = !ids.length || placing;
     renderCoupons();
   }
@@ -251,7 +256,7 @@
 
   let lastTry = null;   // an order whose answer was lost: pressing the button again with the same cart is the SAME order, not a second one
   el.place.addEventListener('click', async () => {
-    if (placing) return;
+    if (placing || !qb.flush()) return;
     const lines = Object.keys(cart).map(id => ({id: +id, qty: cart[id]}));
     const combos = BOOK ? ccBuild() : [];
     if (!lines.length) return toast(t('js.cart_empty'), 'error');

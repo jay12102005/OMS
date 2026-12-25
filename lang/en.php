@@ -1934,4 +1934,6 @@ return [
     'mx.tot_amt' => 'Total amount',
     'mx.tot_orig' => 'Amount (original price)',
     'mx.tot_final' => 'Amount after discount',
+    'js.qty_type' => 'Quantity (you can type it)',
+    'js.qty_bad' => 'Type a quantity from 1 to 999.',
 ];

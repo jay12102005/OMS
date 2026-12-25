@@ -118,6 +118,7 @@ details.ocard[open] summary{border-bottom:1px solid var(--line);background:#f8fa
 .qty button{width:40px;height:40px;border:0;border-radius:6px;background:var(--brand);color:#fff;font-size:1.3rem;font-weight:700;cursor:pointer;line-height:1}
 .qty button:active{background:var(--brand-d)}
 .qty span{min-width:2.2rem;text-align:center;font-weight:700;font-size:1.05rem;font-variant-numeric:tabular-nums}
+.qty input{width:3.4rem;height:34px;margin:0 3px;padding:0 2px;border:1px solid var(--line);border-radius:6px;background:#fff;color:inherit;text-align:center;font:inherit;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
 .qty-sm button{width:34px;height:34px}
 
 /* ---- User: summary ---- */
@@ -342,7 +343,7 @@ td.act{text-align:right}
 .summary .cl-name small{font-size:.72rem}
 .summary .cl-total{font-size:.88rem}
 .summary .qty-sm button{width:28px;height:28px;font-size:1.05rem}
-.summary .qty-sm span{min-width:1.7rem;font-size:.92rem}
+.summary .qty-sm input{width:2.7rem;height:28px}
 .summary .totals{flex:0 0 auto;margin:.4rem 0 0;padding-top:.2rem;border-top:1px solid var(--line)}
 .summary .totals div{padding:.2rem 0;font-size:.88rem}
 .summary .totals .grand{font-size:1.05rem;padding-top:.4rem;margin-top:.15rem}

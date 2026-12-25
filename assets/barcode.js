@@ -116,6 +116,10 @@
     if (n <= 0) delete cart[i.id]; else cart[i.id] = n;
     render(); return true;
   }
+  // the quantity can be typed too (200 pieces = no 200 taps). A barcode scanned while the box is open is added as an item, never taken as a quantity
+  const qb = OMS.qtyBox([el.cart, $('bcCart2')], {totals: [el.amt, $('bcAmt2')], redraw: () => renderCart(), scan: s => addByCode(s),
+    set: (id, d) => { const i = byId[id]; if (!i) return false; const n = (cart[id] || 0) + d; return add(i, d) && (cart[id] || 0) === Math.max(0, n); },
+    done: () => { if (window.matchMedia('(pointer:fine)').matches && el.modal.hidden) el.input.focus({preventScroll: true}); }});
   // a barcode (scanner / camera / typed): the item is added with quantity 1 more. lastRes tells the camera what happened: ok / unknown / stock
   let lastRes = {kind: 'unknown', item: null};
   function addByCode(raw) {
@@ -159,7 +163,7 @@
     const sel = {};
     if (BOOK) COMBOS.forEach(g => { if (g.items.some(x => cart[x.item_id])) { const sc0 = split(g); if (sc0.k > 0) sel[g.id] = sc0; } });   // only the combos that are really formed are shown; the rest is sold as plain items
     const outRows = [];   // Book: pieces sold outside the combo, shown below the combo block
-    const qtyBtns = (id, n, i, shown = n) => `<div class="qty qty-sm"><button data-act="dec" data-id="${id}" aria-label="−">−</button><span>${shown}</span><button data-act="inc" data-id="${id}" aria-label="+" ${n >= i.stock ? 'disabled' : ''}>+</button></div>`;
+    const qtyBtns = (id, n, i, shown = n) => `<div class="qty qty-sm"><button data-act="dec" data-id="${id}" aria-label="−">−</button>${qb.html(id, shown, n)}<button data-act="inc" data-id="${id}" aria-label="+" ${n >= i.stock ? 'disabled' : ''}>+</button></div>`;
     const seen = {}, totIn = id => COMBOS.reduce((s, g) => s + ((sel[g.id] && sel[g.id].inn[id]) || 0), 0);
     const line = (id, g) => {
       const i = byId[id], n = cart[id];
@@ -198,10 +202,12 @@
       if (Math.abs(d) > 0.004) h += `<div class="cart-line"><div class="cl-name"><small>${esc(t('js.round_off'))}</small></div><div class="cl-total">${d > 0 ? '+' : '−'}${money(Math.abs(d))}</div></div>`;
     }
     if (BOOK && h && ls - ta > 0.004) h += `<div class="save-note">💚 ${esc(t('rec.you_saved'))}: <b>${money(ls - ta)}</b></div>`;
+    const typing = qb.hold();
     el.cart.innerHTML = h || `<p class="empty">${esc(t('sum.empty'))}</p>`;
     curTotal = ta;
     el.qty.textContent = tq; el.amt.textContent = money(ta); el.place.disabled = !ids.length || placing;
     $('bcCart2').innerHTML = el.cart.innerHTML; $('bcQty2').textContent = tq; $('bcAmt2').textContent = money(ta);   // the same list under the camera (phone view)
+    qb.back(typing);
     renderCoupons();
   }
   function render() { renderList(); renderCart(); }
@@ -337,7 +343,7 @@
 
   // payment taken -> order is created and handed over at once
   el.place.addEventListener('click', async () => {
-    if (placing || !Object.keys(cart).length) return;
+    if (placing || !qb.flush() || !Object.keys(cart).length) return;
     const pay = document.querySelector('input[name=payment]:checked'); if (!pay) return toast(t('api.pick_payment'), 'error');
     const total = curTotal;
     if (!confirm(t('js.bc_confirm', {amt: money(total), pay: t('pay.' + pay.value)}))) return;
