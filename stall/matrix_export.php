@@ -32,5 +32,5 @@ table.matrix{border-collapse:collapse;width:100%;margin-top:.6rem}.matrix th,.ma
 </style></head><body>
 <div class="bar"><span><?= e(t('rep.heading')) ?></span><button onclick="window.print()"><?= e(t('exp.print_btn')) ?></button></div>
 <div class="page"><h1><?= e(report_brand()) ?> — <?= e(t('rep.heading')) ?></h1>
-<div class="muted"><?= e(t('exp.period')) ?>: <?= e(matrix_period($m)) ?> · <?= e(t('exp.generated')) ?>: <?= e(fmt_dt(now_ts())) ?></div>
+<div class="muted"><?= e(t('exp.period')) ?>: <?= e(matrix_period($m)) ?><?= ($cl = matrix_ct_label($m)) !== '' ? ' · ' . e(t('ct.label') . ': ' . $cl) : '' ?> · <?= e(t('exp.generated')) ?>: <?= e(fmt_dt(now_ts())) ?></div>
 <?php if ($m['half']) render_half_matrix($m); else render_sales_matrix($m); ?></div></body></html>

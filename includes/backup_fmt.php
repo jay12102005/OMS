@@ -61,18 +61,21 @@ function bk_xlsx_merge(array $named): string {
 function bk_matrix_block(array $m): array {
     $head = [t('th.item')]; $align = ['L']; foreach ($m['stalls'] as $s) { $head[] = $s['name']; $align[] = 'R'; }
     if (!$m['stalls']) { $head[] = ''; $align[] = 'R'; }
-    if (!empty($m['split'])) { $head[] = t('ct.in_combo'); $head[] = t('ct.no_combo'); $align[] = 'R'; $align[] = 'R'; }
+    foreach ($m['split'] ?? [] as $cn) { $head[] = $cn; $align[] = 'R'; }
     foreach ([t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales'), t('th.rate'), t('th.amount')] as $h) { $head[] = $h; $align[] = 'R'; }
     $n = count($head); $rows = [];
     foreach ($m['items'] as $it) {
         $r = [$it['name']];
         foreach ($m['stalls'] as $s) { $v = (int)$it['per'][$s['id']]; $r[] = ($v || ($m['mode'] ?? '') !== 'range') ? $v : ''; }
         if (!$m['stalls']) $r[] = '';
-        if (!empty($m['split'])) { $r[] = (int)$it['cq']; $r[] = (int)$it['nq']; }
+        foreach ($m['split'] ?? [] as $ck => $_) $r[] = (int)($it['cb'][$ck] ?? 0);
         $r[] = (int)$it['qty']; $r[] = matrix_num((float)$it['rate']); $r[] = matrix_num((float)$it['amt']); $rows[] = $r;
     }
     $sumRow = function (string $lab, string $val, bool $b) use ($n, &$rows) { $r = array_fill(0, $n, ''); $r[0] = $lab; $r[$n - 1] = $val; $rows[] = ['c' => $r, 'b' => $b]; };
-    if (($m['mode'] ?? '') === 'range') {
+    if (!empty($m['cnt'])) {   // Book: every column with its own total count
+        [$per, $all, $cb] = matrix_half_totals($m); $rows[] = ['c' => array_merge([t('mx.tot_qty')], array_values($per) ?: [''], array_values($cb), [$all, '', '']), 'b' => true];
+        foreach (matrix_amount_rows($m) as [$lab, $per, $cb, $tot]) $rows[] = ['c' => array_merge([$lab], array_map('matrix_num', array_values($per)) ?: [''], array_map('matrix_num', array_values($cb)), ['', '', matrix_num($tot)]), 'b' => true];
+    } elseif (($m['mode'] ?? '') === 'range') {
         $r = array_fill(0, $n, ''); $r[0] = t('common.total'); foreach ($m['stalls'] as $i => $s) $r[1 + $i] = matrix_num((float)($m['daytot'][$s['id']] ?? 0));
         $r[$n - 3] = matrix_num((float)$m['sub']); $rows[] = ['c' => $r, 'b' => true];
     }

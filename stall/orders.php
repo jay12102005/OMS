@@ -40,7 +40,7 @@ $dCat = implode(',', $dPick);
 $dRows = ($offHere && ($dView || $dPick || $rawCat === '')) ? direct_summary($pdo, $mIds, $mFrom, $mTo, $dCat) : [];   // All view: the direct categories are added under the sales sheet
 $itemOpts = item_options($pdo, $rawCat);
 $itemSel = item_pick($pdo, $_GET['item'] ?? ''); $srcSel = matrix_src($_GET); $ctSel = matrix_ctype($_GET);
-$half = matrix_half($_GET); $viewSel = $half ? '' : matrix_view($_GET);   // half report: only the sold counts
+$half = matrix_half($_GET); $ctCombos = is_book() ? matrix_combos($pdo) : []; if (strncmp($ctSel, 'c:', 2) === 0) $ctCombos[matrix_ckey(substr($ctSel, 2))] ??= substr($ctSel, 2); $viewSel = $half ? '' : matrix_view($_GET);   // half report: only the sold counts
 $matrix = sales_matrix($pdo, $mIds, $mFrom, $mTo, matrix_mode($_GET), $mCat, (int)($itemSel['id'] ?? 0), $srcSel, $ctSel);
 $mxQuery = http_build_query(array_filter(['date' => $_GET['date'] ?? '', 'from' => $_GET['from'] ?? '', 'to' => $_GET['to'] ?? '', 'cat' => $mCat, 'item' => (int)($itemSel['id'] ?? 0), 'src' => $srcSel === 'godown' ? 'godown' : '', 'ctype' => $ctSel === 'all' ? '' : $ctSel, 'view' => $viewSel, 'rep' => $half ? 'half' : '', 'stall' => $allMode ? implode(',', $pick) : (int)$stall['id']], fn($v) => $v !== ''));
 $mxUrl = fn(string $f) => url('stall/matrix_export.php?' . $mxQuery . ($mxQuery ? '&' : '') . 'format=' . $f);
@@ -59,7 +59,7 @@ if ($allMode) {   // all (or several) stalls: the sales sheet only (the detailed
   <label class="field"><span><?= e(t('rep.f_date')) ?></span><input type="date" name="date" value="<?= e($_GET['date'] ?? '') ?>"></label>
   <label class="field"><span><?= e(t('rep.from')) ?></span><input type="date" name="from" value="<?= e($mFrom) ?>"></label>
   <label class="field"><span><?= e(t('rep.to')) ?></span><input type="date" name="to" value="<?= e($mTo) ?>"></label>
-  <?= item_filter_field($itemOpts, (int)($itemSel['id'] ?? 0), $srcSel, $ctSel) ?>
+  <?= item_filter_field($itemOpts, (int)($itemSel['id'] ?? 0), $srcSel, $ctSel, $ctCombos) ?>
   <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.apply')) ?></button><a class="btn btn-ghost" href="<?= e(url('stall/orders.php?stall=' . $stallP . ($half ? '&rep=half' : ''))) ?>"><?= e(t('common.reset')) ?></a></div>
 </form>
 <?php if ($half && !$dView): ?>
@@ -115,7 +115,7 @@ if ($me['role'] === 'super_admin') render_stall_pick($food, [(int)$stall['id']],
   <label class="field"><span><?= e(t('rep.f_date')) ?></span><input type="date" name="date" value="<?= e($_GET['date'] ?? '') ?>"></label>
   <label class="field"><span><?= e(t('rep.from')) ?></span><input type="date" name="from" value="<?= e($mFrom) ?>"></label>
   <label class="field"><span><?= e(t('rep.to')) ?></span><input type="date" name="to" value="<?= e($mTo) ?>"></label>
-  <?= item_filter_field($itemOpts, (int)($itemSel['id'] ?? 0), $srcSel, $ctSel) ?>
+  <?= item_filter_field($itemOpts, (int)($itemSel['id'] ?? 0), $srcSel, $ctSel, $ctCombos) ?>
   <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.apply')) ?></button><a class="btn btn-ghost" href="<?= e(url('stall/orders.php' . ($me['role'] === 'super_admin' ? '?stall=' . $sid . ($half ? '&rep=half' : '') : ''))) ?>"><?= e(t('common.reset')) ?></a></div>
 </form>
 <p class="muted small"><?= e(t('rep.bday_note', ['time' => day_start_label()])) ?></p>
