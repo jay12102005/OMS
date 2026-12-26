@@ -59,7 +59,7 @@ function bk_xlsx_merge(array $named): string {
 
 /* ---- page blocks -> PDF ---- */
 function bk_matrix_block(array $m): array {
-    $head = [t('th.item')]; $align = ['L']; foreach ($m['stalls'] as $s) { $head[] = $s['name']; $align[] = 'R'; }
+    $head = [t('th.item')]; $align = ['L']; foreach ($m['stalls'] as $s) { $head[] = $s['full'] ?? $s['name']; $align[] = 'R'; }
     if (!$m['stalls']) { $head[] = ''; $align[] = 'R'; }
     foreach ($m['split'] ?? [] as $cn) { $head[] = $cn; $align[] = 'R'; }
     foreach ([t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales'), t('th.rate'), t('th.amount')] as $h) { $head[] = $h; $align[] = 'R'; }

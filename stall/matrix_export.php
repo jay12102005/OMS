@@ -22,12 +22,12 @@ bk_hook('matrix', $m);
 <html lang="<?= e(current_lang()) ?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e(t('rep.heading')) ?> <?= e(matrix_period($m)) ?></title>
 <style>
-@page{size:A4 portrait;margin:10mm}
+@page{size:A4 <?= count($m['stalls']) + count($m['split'] ?? []) > 7 ? 'landscape' : 'portrait' ?>;margin:10mm}
 body{margin:0;font:12px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Gujarati","Noto Sans Devanagari","Nirmala UI",sans-serif;color:#172a3a}
 .bar{background:#172a3a;color:#fff;padding:.6rem 1rem;display:flex;gap:.8rem;align-items:center}.bar span{flex:1}.bar button{font:inherit;font-weight:600;border:0;border-radius:6px;padding:.45rem .9rem;background:#0b6e5f;color:#fff;cursor:pointer}
 .page{max-width:1100px;margin:0 auto;padding:1rem}h1{font-size:18px;margin:0 0 .2rem}.muted{color:#5b6b78}
 table.matrix{border-collapse:collapse;width:100%;margin-top:.6rem}.matrix th,.matrix td{border:1px solid #172a3a;padding:3px 7px}.matrix th{background:#eef3f6;text-align:center}
-.matrix .l{text-align:left}.matrix .num{text-align:right}.matrix .r{text-align:right;font-weight:700}.matrix tr.b td{font-weight:800}.matrix tr.gap td{border:0;padding:5px}
+.matrix .l{text-align:left}.matrix .num{text-align:right}.matrix .r{text-align:right;font-weight:700}.matrix tr.b td{font-weight:800}.matrix tr.gap td{border:0;padding:5px}.matrix th.st,.matrix td.st{font-weight:800;background:#eef3f6}
 @media print{.bar{display:none}.page{padding:0;max-width:none}.matrix{font-size:10px}.matrix th,.matrix td{padding:2px 4px}}
 </style></head><body>
 <div class="bar"><span><?= e(t('rep.heading')) ?></span><button onclick="window.print()"><?= e(t('exp.print_btn')) ?></button></div>

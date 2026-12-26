@@ -20,7 +20,7 @@ function matrix_dates(array $g): array {
 }
 
 /** What the person asked for: 'all' = no filter (every item, stalls as columns), 'single' = one date (only items that sold, stalls as columns),
- *  'range' = several dates (only items that sold, DATES as columns). */
+ *  'range' = several dates (only items that sold, DATES as columns; two or more stalls: every stall has its own dates + its total). */
 function matrix_mode(array $g): string {
     $valid = fn($d) => (bool)preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$d) && strtotime($d) !== false;
     $hasDate = $valid($g['date'] ?? ''); $hasRange = $valid($g['from'] ?? '') || $valid($g['to'] ?? '');
@@ -74,23 +74,28 @@ function matrix_amount_rows(array $m): array {
     if (empty($m['cnt'])) return [];
     $r = []; $a = $m['camt'] ?? [];
     foreach (!empty($m['bk']) ? [0 => 'mx.tot_orig', 1 => 'mx.tot_final'] : [0 => 'mx.tot_amt'] as $i => $lab) {
-        $per = []; foreach ($m['stalls'] as $s) $per[$s['id']] = round((float)($a['col'][$s['id']][$i] ?? 0), 2);
+        $per = []; $sum = 0.0; foreach ($m['stalls'] as $s) { $per[$s['id']] = round((float)($a['col'][$s['id']][$i] ?? 0), 2); if (empty($s['tot'])) $sum += $per[$s['id']]; }
         $cb = []; foreach ($m['split'] ?? [] as $k => $_) $cb[$k] = round((float)($a['cb'][$k][$i] ?? 0), 2);
-        $r[] = [t($lab), $per, $cb, round(array_sum($per), 2)];
+        $r[] = [t($lab), $per, $cb, round($sum, 2)];
     }
     return $r;
 }
+/** header cells over the columns: one per stall (several stalls in a date range) or one over all */
+function matrix_group_heads(array $m): string {
+    $g = ($m['groups'] ?? []) ?: [['name' => $m['colhead'] ?? t('common.stall'), 'n' => max(1, count($m['stalls']))]];
+    return implode('', array_map(fn($x) => '<th colspan="' . (int)$x['n'] . '">' . e($x['name']) . '</th>', $g));
+}
 function render_half_matrix(array $m): void {
     $n = count($m['stalls']); $sp = $m['split'] ?? []; $rg = ($m['mode'] ?? '') === 'range'; [$per, $all, $cb] = matrix_half_totals($m); ?>
-<div class="st-wrap"><table class="matrix">
+<div class="st-wrap"><table class="matrix<?= !empty($m['groups']) ? ' mx-wide' : '' ?>">
   <thead>
-    <tr><th rowspan="2" class="l"><?= e(t('th.item')) ?></th><th colspan="<?= max(1, $n) ?>"><?= e($m['colhead'] ?? t('common.stall')) ?></th><?php foreach ($sp as $cn): ?><th rowspan="2"><?= e($cn) ?></th><?php endforeach; ?><th rowspan="2"><?= e(t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales')) ?></th></tr>
-    <tr><?php foreach ($m['stalls'] as $s): ?><th><?= e($s['name']) ?></th><?php endforeach; if (!$n): ?><th></th><?php endif; ?></tr>
+    <tr><th rowspan="2" class="l"><?= e(t('th.item')) ?></th><?= matrix_group_heads($m) ?><?php foreach ($sp as $cn): ?><th rowspan="2"><?= e($cn) ?></th><?php endforeach; ?><th rowspan="2"><?= e(t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales')) ?></th></tr>
+    <tr><?php foreach ($m['stalls'] as $s): ?><th<?= !empty($s['tot']) ? ' class="st"' : '' ?>><?= e($s['name']) ?></th><?php endforeach; if (!$n): ?><th></th><?php endif; ?></tr>
   </thead>
   <tbody>
   <?php foreach ($m['items'] as $it): ?>
     <tr><td class="l"><?= e($it['name']) ?></td>
-      <?php foreach ($m['stalls'] as $s): ?><td class="num"><?= ($v = (int)$it['per'][$s['id']]) ? $v : ($rg ? '' : 0) ?></td><?php endforeach; if (!$n): ?><td></td><?php endif; ?>
+      <?php foreach ($m['stalls'] as $s): ?><td class="num<?= !empty($s['tot']) ? ' st' : '' ?>"><?= ($v = (int)$it['per'][$s['id']]) ? $v : ($rg ? '' : 0) ?></td><?php endforeach; if (!$n): ?><td></td><?php endif; ?>
       <?php foreach ($sp as $ck => $_): ?><td class="num"><?= (int)($it['cb'][$ck] ?? 0) ?></td><?php endforeach; ?><td class="num"><?= (int)$it['qty'] ?></td></tr>
   <?php endforeach; ?>
     <tr class="sum b"><td class="l"><?= e(t('common.total')) ?></td><?php foreach ($m['stalls'] as $s): ?><td class="num"><?= $per[$s['id']] ?></td><?php endforeach; if (!$n): ?><td></td><?php endif; ?>
@@ -209,8 +214,9 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
 
     // sold (delivered) per item and per stall that took the order
     // columns: the stalls, or (date range) one column per business date
-    $byDate = $mode === 'range';
-    $colExpr = $byDate ? "DATE(DATE_SUB(d.delivered_at, INTERVAL $H HOUR))" : 'o.stall_id';
+    $byDate = $mode === 'range'; $perStall = $byDate && count($stalls) > 1;   // several stalls: the column id is "stall|date", and "stall|T" = the total of the stall
+    $dCol = fn(string $sid, string $d) => $perStall ? "CONCAT($sid, '|', $d)" : $d;
+    $colExpr = $byDate ? $dCol('o.stall_id', "DATE(DATE_SUB(d.delivered_at, INTERVAL $H HOUR))") : 'o.stall_id';
     $bk = function_exists('is_book') && is_book() && function_exists('disc_ready') && disc_ready() && $src === 'orders';   // Satsang Sahitya Store: the sheet shows the ORIGINAL price; the discount (item + combo) is one line below
     $net = '(oi.price - oi.pack_charge)'; $lst = $bk ? "(CASE WHEN COALESCE(oi.list_price, 0) > 0 THEN oi.list_price ELSE $net END)" : $net;
     $st = $pdo->prepare("SELECT oi.item_id, $colExpr sid, SUM(d.qty) q, SUM(d.qty * $lst) amt, " . ($bk ? "SUM(d.qty * ($lst - $net))" : '0') . " dsc, SUM(d.qty * oi.pack_charge) pack
@@ -221,7 +227,7 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
     $godown = $src === 'godown';
     if ($godown) {   // stock given from the godown: first assign (by its date) + dispatched stock orders (by business day of the dispatch)
         $gi = $itemId ? ' AND %s = ' . $itemId : '';
-        $gc1 = $byDate ? 'a.assign_date' : 'a.stall_id'; $gc2 = $byDate ? "DATE(DATE_SUB(so.dispatched_at, INTERVAL $H HOUR))" : 'so.stall_id';
+        $gc1 = $byDate ? $dCol('a.stall_id', 'a.assign_date') : 'a.stall_id'; $gc2 = $byDate ? $dCol('so.stall_id', "DATE(DATE_SUB(so.dispatched_at, INTERVAL $H HOUR))") : 'so.stall_id';
         $rowsG = [];
         try {
             $q1 = $pdo->prepare("SELECT a.item_id, $gc1 sid, SUM(a.qty) q FROM stock_first_assign a WHERE a.stall_id IN ($in) AND a.assign_date BETWEEN ? AND ?" . sprintf($gi, 'a.item_id') . " GROUP BY a.item_id, $gc1");
@@ -247,26 +253,45 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
         foreach ($cq->fetchAll() as $r) { $ck = matrix_ckey((string)$r['cn']); if ($ck !== '') $ccols[$ck] ??= trim((string)$r['cn']); $csplit[(int)$r['item_id']][$ck] = ($csplit[(int)$r['item_id']][$ck] ?? 0) + (int)$r['q']; $cbA[(int)$r['item_id']][] = [$ck, (float)$r['a'], (float)$r['f']]; }
         $ccols[''] = t('ct.single');
     }
-    $realStalls = $stalls;
+    $realStalls = $stalls; $groups = [];
     if ($byDate) {
-        $stalls = [];
-        for ($t = strtotime($from); $t <= strtotime($to); $t = strtotime('+1 day', $t)) $stalls[] = ['id' => date('Y-m-d', $t), 'name' => date('d-m-Y', $t)];
+        $stalls = []; $days = [];
+        for ($t = strtotime($from); $t <= strtotime($to); $t = strtotime('+1 day', $t)) $days[] = ['id' => date('Y-m-d', $t), 'name' => date('d-m-Y', $t)];
+        if (!$perStall) $stalls = $days;
+        else {
+            $show = $realStalls;
+            if (count($realStalls) >= count(matrix_food_stalls($pdo))) {   // All stalls: a stall that sold nothing in these days gets no empty columns (a ticked stall always has its columns)
+                $has = []; foreach ($sold as $c) foreach ($c as $ck => $_) $has[(int)$ck] = 1;
+                $show = array_values(array_filter($realStalls, fn($s) => isset($has[(int)$s['id']]))) ?: $realStalls;
+            }
+            foreach ($show as $s) {
+                $groups[] = ['name' => $s['name'], 'n' => count($days) + 1];
+                foreach ($days as $d) $stalls[] = ['id' => $s['id'] . '|' . $d['id'], 'name' => $d['name'], 'full' => $s['name'] . ' ' . $d['name']];
+                $stalls[] = ['id' => $s['id'] . '|T', 'name' => t('common.total'), 'full' => $s['name'] . ' ' . t('common.total'), 'tot' => 1];
+            }
+        }
     }
     // every sellable item is a row (also an item that was hidden later but sold in these days)
     $items = [];
     foreach ($pdo->query('SELECT id, name, price, is_active FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0' . $iCat . ($itemId ? ' AND id = ' . $itemId : '') . ' ORDER BY id')->fetchAll() as $i) {
         $id = (int)$i['id'];
         if ((int)$i['is_active'] !== 1 && empty($sold[$id])) continue;
-        $per = []; $tq = 0; $ta = 0.0;
+        $per = []; $tq = 0; $ta = 0.0; $sq = 0;
         foreach ($stalls as $s) {
+            if (!empty($s['tot'])) { $per[$s['id']] = $sq; $sq = 0; continue; }   // the total of this stall = its dates before it
             $c = $sold[$id][$s['id']] ?? ['q' => 0, 'amt' => 0.0];
             if ($godown) { $c['amt'] = $c['q'] * (float)$i['price']; if ($byDate) $dayAmt[$s['id']] = ($dayAmt[$s['id']] ?? 0.0) + $c['amt']; }
-            $per[$s['id']] = $c['q']; $tq += $c['q']; $ta += $c['amt'];
+            $per[$s['id']] = $c['q']; $tq += $c['q']; $sq += $c['q']; $ta += $c['amt'];
             $camt['col'][$s['id']] = [($camt['col'][$s['id']][0] ?? 0.0) + $c['amt'], ($camt['col'][$s['id']][1] ?? 0.0) + $c['amt'] - ($c['dsc'] ?? 0.0)];
         }
         foreach ($cbA[$id] ?? [] as [$ck, $ca, $cf]) $camt['cb'][$ck] = [($camt['cb'][$ck][0] ?? 0.0) + $ca, ($camt['cb'][$ck][1] ?? 0.0) + $cf];
         if ($mode !== 'all' && $tq === 0) continue;   // a date / date range: only the items that were sold
         $items[] = ['id' => $id, 'name' => $i['name'], 'cb' => $csplit[$id] ?? [], 'per' => $per, 'qty' => $tq, 'rate' => $tq > 0 ? round($ta / $tq, 2) : (float)$i['price'], 'amt' => round($ta, 2)];
+    }
+    $sd = 0.0; $sc = [0.0, 0.0];   // the amounts of the stall totals
+    if ($groups) foreach ($stalls as $s) {
+        if (!empty($s['tot'])) { $dayAmt[$s['id']] = $sd; $camt['col'][$s['id']] = $sc; $sd = 0.0; $sc = [0.0, 0.0]; continue; }
+        $sd += $dayAmt[$s['id']] ?? 0.0; $sc = [$sc[0] + ($camt['col'][$s['id']][0] ?? 0.0), $sc[1] + ($camt['col'][$s['id']][1] ?? 0.0)];
     }
     $sub = round(array_sum(array_column($items, 'amt')), 2);
     $disc = $bk ? round($discTotal ?? 0.0, 2) : 0.0;   // item discounts + combo discounts together
@@ -301,7 +326,7 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
     return ['cat' => $cat, 'mode' => $mode, 'src' => $src, 'bk' => $bk, 'disc' => $disc, 'ctype' => $ctype, 'split' => $ccols, 'camt' => $camt, 'cnt' => function_exists('is_book') && is_book(), 'filtered' => ($itemId > 0 || $godown || $cfilter !== ''), 'stall_names' => implode(', ', array_column($realStalls, 'name')),
             'colhead' => $byDate ? (count($realStalls) === 1 || count($realStalls) < count(matrix_food_stalls($pdo)) ? implode(', ', array_column($realStalls, 'name')) : t('mx.all_stalls')) : t('common.stall'),
             'daytot' => array_map(fn($v) => round($v, 2), $dayAmt),
-            'stalls' => $stalls, 'items' => $items, 'sub' => $sub, 'refund' => $refund, 'pack' => $pack, 'total' => $total, 'cash' => $cash, 'combined' => $combined,
+            'stalls' => $stalls, 'groups' => $groups, 'items' => $items, 'sub' => $sub, 'refund' => $refund, 'pack' => $pack, 'total' => $total, 'cash' => $cash, 'combined' => $combined,
             'diff' => round($cash - $total, 2), 'grand' => $cash, 'unsold' => round((float)$uns['a'], 2), 'unsold_pack' => round((float)$uns['p'], 2), 'susp' => $susp,
             'iflow' => ($itemId > 0 && !$godown) ? (stall_item_flow($pdo, $stallIds, $from, $to, $itemId, $oCat)[$itemId] ?? ['sold' => 0, 'unsold' => 0, 'uns_amt' => 0.0, 'uns_pack' => 0.0, 'susp' => 0, 'susp_amt' => 0.0]) : null, 'ipack' => round($packTotal, 2), 'from' => $from, 'to' => $to];
 }
@@ -335,15 +360,15 @@ function matrix_period(array $m): string { return fmt_date(strtotime($m['from'])
 function render_sales_matrix(array $m, bool $soldOnly = false): void {
     if ($soldOnly) { $m['susp'] = null; $m['filtered'] = true; $m['iflow'] = null; $m['src'] = $m['src'] ?? 'orders'; }
     $n = count($m['stalls']); $sp = $m['split'] ?? []; $x = count($sp); ?>
-<div class="st-wrap"><table class="matrix">
+<div class="st-wrap"><table class="matrix<?= !empty($m['groups']) ? ' mx-wide' : '' ?>">
   <thead>
-    <tr><th rowspan="2" class="l"><?= e(t('th.item')) ?></th><th colspan="<?= max(1, $n) ?>"><?= e($m['colhead'] ?? t('common.stall')) ?></th><?php foreach ($sp as $cn): ?><th rowspan="2"><?= e($cn) ?></th><?php endforeach; ?><th rowspan="2"><?= e(t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales')) ?></th><th rowspan="2"><?= e(t('th.rate')) ?></th><th rowspan="2"><?= e(t('th.amount')) ?></th></tr>
-    <tr><?php foreach ($m['stalls'] as $s): ?><th><?= e($s['name']) ?></th><?php endforeach; if (!$n): ?><th></th><?php endif; ?></tr>
+    <tr><th rowspan="2" class="l"><?= e(t('th.item')) ?></th><?= matrix_group_heads($m) ?><?php foreach ($sp as $cn): ?><th rowspan="2"><?= e($cn) ?></th><?php endforeach; ?><th rowspan="2"><?= e(t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales')) ?></th><th rowspan="2"><?= e(t('th.rate')) ?></th><th rowspan="2"><?= e(t('th.amount')) ?></th></tr>
+    <tr><?php foreach ($m['stalls'] as $s): ?><th<?= !empty($s['tot']) ? ' class="st"' : '' ?>><?= e($s['name']) ?></th><?php endforeach; if (!$n): ?><th></th><?php endif; ?></tr>
   </thead>
   <tbody>
   <?php foreach ($m['items'] as $k => $it): ?>
     <tr><td class="l"><?= e($it['name']) ?></td>
-      <?php foreach ($m['stalls'] as $s): ?><td class="num"><?= ($v = (int)$it['per'][$s['id']]) ? $v : (($m['mode'] ?? '') === 'range' ? '' : 0) ?></td><?php endforeach; if (!$n): ?><td></td><?php endif; ?>
+      <?php foreach ($m['stalls'] as $s): ?><td class="num<?= !empty($s['tot']) ? ' st' : '' ?>"><?= ($v = (int)$it['per'][$s['id']]) ? $v : (($m['mode'] ?? '') === 'range' ? '' : 0) ?></td><?php endforeach; if (!$n): ?><td></td><?php endif; ?>
       <?php foreach ($sp as $ck => $_): ?><td class="num"><?= (int)($it['cb'][$ck] ?? 0) ?></td><?php endforeach; ?>
       <td class="num"><?= (int)$it['qty'] ?></td><td class="num"><?= e(matrix_num($it['rate'])) ?></td><td class="num"><?= e(matrix_num($it['amt'])) ?></td></tr>
   <?php endforeach; ?>
@@ -381,17 +406,18 @@ function sales_matrix_xlsx(array $m, string $filename): void {
     $put = function (int $r, int $c, $v, int $s) use (&$rows) { $rows[$r][$c] = [$v, $s]; };
     $r = 0; $put($r, 0, report_brand() . ' — ' . t('rep.heading'), 1); $r++;
     $put($r, 0, t('exp.period') . ': ' . matrix_period($m) . (($cl = matrix_ct_label($m)) !== '' ? ' · ' . t('ct.label') . ': ' . $cl : ''), 2); $r += 2;
-    $h1 = $r; $put($r, 0, t('th.item'), 3); $put($r, 1, $m['colhead'] ?? t('common.stall'), 3); for ($c = 2; $c <= $n; $c++) $put($r, $c, '', 3);
+    $h1 = $r; $put($r, 0, t('th.item'), 3); for ($c = 1; $c <= $n; $c++) $put($r, $c, '', 3); $gr = ($m['groups'] ?? []) ?: [['name' => $m['colhead'] ?? t('common.stall'), 'n' => $n]];
     $put($r, $n2 + 1, t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'mx.total_sales'), 3); if (!$half) { $put($r, $n2 + 2, t('th.rate'), 3); $put($r, $n2 + 3, t('th.amount'), 3); }
     foreach (array_values($sp) as $i => $cn) $put($r, $n + 1 + $i, $cn, 3);
     $r++; $put($r, 0, '', 3); foreach ($m['stalls'] as $i => $s) $put($r, 1 + $i, $s['name'], 3); if (!$m['stalls']) $put($r, 1, '', 3);
     $put($r, $n2 + 1, '', 3); if (!$half) { $put($r, $n2 + 2, '', 3); $put($r, $n2 + 3, '', 3); } for ($i = 1; $i <= $x2; $i++) $put($r, $n + $i, '', 3);
-    $merges[] = 'A' . ($h1 + 1) . ':A' . ($h1 + 2); if ($n > 1) $merges[] = 'B' . ($h1 + 1) . ':' . $col($n) . ($h1 + 1);
+    $merges[] = 'A' . ($h1 + 1) . ':A' . ($h1 + 2);
+    $c = 1; foreach ($gr as $g) { $put($h1, $c, $g['name'], 3); if ($g['n'] > 1) $merges[] = $col($c) . ($h1 + 1) . ':' . $col($c + $g['n'] - 1) . ($h1 + 1); $c += $g['n']; }   // one head per stall (or one over all)
     foreach (range($n + 1, $half ? $n2 + 1 : $n2 + 3) as $c) $merges[] = $col($c) . ($h1 + 1) . ':' . $col($c) . ($h1 + 2);
     $r++;
     foreach ($m['items'] as $k => $it) {
         $put($r, 0, $it['name'], 4);
-        foreach ($m['stalls'] as $i => $s) { $v = (int)$it['per'][$s['id']]; if ($v || ($m['mode'] ?? '') !== 'range') $put($r, 1 + $i, $v, 5); else $put($r, 1 + $i, '', 4); }
+        foreach ($m['stalls'] as $i => $s) { $v = (int)$it['per'][$s['id']]; if ($v || ($m['mode'] ?? '') !== 'range') $put($r, 1 + $i, $v, !empty($s['tot']) ? 10 : 5); else $put($r, 1 + $i, '', 4); }
         if (!$m['stalls']) $put($r, 1, '', 4);
         $put($r, $n2 + 1, (int)$it['qty'], 5); if (!$half) { $put($r, $n2 + 2, (float)$it['rate'], 6); $put($r, $n2 + 3, (float)$it['amt'], 6); } foreach (array_keys($sp) as $i => $ck) $put($r, $n + 1 + $i, (int)($it['cb'][$ck] ?? 0), 5); $r++;
     }
