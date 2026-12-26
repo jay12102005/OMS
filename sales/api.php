@@ -20,6 +20,7 @@ try {
     // Orders list (loaded when the page opens, after an action, and when the ping token changes)
     if ($action === 'list') {
         $status = $_GET['status'] ?? 'open';
+        if ($status === 'items') json_out(['ok' => true, 'items' => seller_pending_items($pdo, (int)$me['id'])]);   // By item: only numbers
         $q = trim($_GET['q'] ?? '');
         // orders of ANY stall that contain items assigned to this seller
         $day = $status !== 'open' && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['day'] ?? '')) ? (string)$_GET['day'] : business_date();   // both lists show one business day: Pending = today, All orders = the picked day

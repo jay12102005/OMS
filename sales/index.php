@@ -13,6 +13,7 @@ render_header(t('sales.title'), 'deliver');
   <div class="pills" role="tablist">
     <button class="pill active" data-filter="scan"><?= e(t('sales.tab_scan')) ?></button>
     <button class="pill" data-filter="open"><?= e(t('sales.pending')) ?></button>
+    <button class="pill" data-filter="items"><?= e(t('sales.by_item')) ?></button>
     <button class="pill" data-filter="all"><?= e(t('sales.all')) ?></button>
   </div>
 </div>

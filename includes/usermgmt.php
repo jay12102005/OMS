@@ -5,8 +5,8 @@ require_once __DIR__ . '/chat.php';
 function creatable_roles(array $me): array {
     require_once __DIR__ . '/audit.php'; require_once __DIR__ . '/chat.php';
     if ($me['role'] !== 'super_admin') return ['user', 'seller'];
-    require_once __DIR__ . '/fund.php';
-    return array_merge(['stall_admin', 'user', 'seller'], cash_role_on() ? ['cash'] : [], ['stock'], fund_ready() ? ['fund'] : [], (function_exists('audit_ready') && audit_ready()) ? ['auditor'] : [], chat_ready() ? ['tech'] : [], ['super_admin']);
+    require_once __DIR__ . '/fund.php'; require_once __DIR__ . '/mfg.php';
+    return array_merge(['stall_admin', 'user', 'seller'], cash_role_on() ? ['cash'] : [], ['stock'], fund_ready() ? ['fund'] : [], (function_exists('audit_ready') && audit_ready()) ? ['auditor'] : [], chat_ready() ? ['tech'] : [], mfg_ready() ? array_merge(['maker', 'mgodown'], mfg_pack_ready() ? ['packer'] : []) : [], ['super_admin']);
 }
 
 /** SQL condition (table alias u) for the users that belong to the section being looked at (Food or Book): the users of its own event, plus the base-event users that work for the section
@@ -99,6 +99,7 @@ function create_user(PDO $pdo, array $me, array $in, ?string &$newPw = null, ?ar
         if (uec_ready()) { $pdo->prepare('DELETE FROM user_extra_cats WHERE user_id = ?')->execute([$editId]); $ix = $pdo->prepare('INSERT IGNORE INTO user_extra_cats (user_id, cat_key) VALUES (?,?)'); foreach ($extraCats as $x) $ix->execute([$editId, $x]); }
         if ($role === 'auditor') audit_set_stalls($pdo, $editId, $audIds, $audSec);
         if ($role === 'tech') tech_set_stalls($pdo, $editId, $techIds);
+        if ($role === 'mgodown') mfg_set_links($editId, $in['makers'] ?? []);
         if ($editId === (int)$me['id']) { $_SESSION['user']['name'] = $name; $_SESSION['user']['username'] = $username; }
         return null;
     }
@@ -113,6 +114,7 @@ function create_user(PDO $pdo, array $me, array $in, ?string &$newPw = null, ?ar
     if ($staffSec && $secCash !== 'both') $pdo->prepare('UPDATE users SET sections = ? WHERE id = ?')->execute([$secCash, $newId]);
     if ($role === 'auditor') { audit_set_stalls($pdo, $newId, $audIds, $audSec); if (sa_sections_ready()) $pdo->prepare('UPDATE users SET sections = ? WHERE id = ?')->execute([$audSec, $newId]); }
     if ($role === 'tech') tech_set_stalls($pdo, $newId, $techIds);
+    if ($role === 'mgodown') mfg_set_links($newId, $in['makers'] ?? []);   // connected with Manufacturers, never with a stall
     if ($adminCats !== null) $pdo->prepare('UPDATE users SET admin_cats = ? WHERE id = ?')->execute([$adminCats, $newId]);
     return null;
 }
@@ -158,7 +160,7 @@ function user_has_records(PDO $pdo, int $id): bool {
     $cols = ['orders' => ['user_id'], 'deliveries' => ['delivered_by'], 'refunds' => ['user_id'], 'refund_requests' => ['user_id', 'decided_by'], 'user_collections' => ['user_id', 'collected_by'],
         'cash_entries' => ['submitted_by'], 'online_collections' => ['submitted_by'], 'direct_collections' => ['submitted_by'], 'direct_edit_requests' => ['requested_by', 'decided_by'], 'cash_days' => ['submitted_by'],
         'cash_day_edits' => ['granted_by'], 'collection_unlocks' => ['unlocked_by'], 'fund_claims' => ['user_id'], 'fund_gives' => ['accepted_by'], 'fund_returns' => ['got_by'], 'bhet_records' => ['created_by'], 'godown_bhet_records' => ['created_by'],
-        'damage_returns' => ['created_by', 'decided_by'], 'stock_orders' => ['created_by', 'dispatched_by'], 'stock_returns' => ['created_by', 'verified_by'], 'stock_first_assign' => ['assigned_by']];
+        'damage_returns' => ['created_by', 'decided_by'], 'stock_orders' => ['created_by', 'dispatched_by'], 'stock_returns' => ['created_by', 'verified_by'], 'stock_first_assign' => ['assigned_by'], 'mfg_stock_log' => ['user_id'], 'mfg_internal' => ['maker_id'], 'mfg_orders' => ['created_by', 'decided_by', 'reject_by', 'packing_by'], 'mfg_packs' => ['user_id'], 'mfg_dispatches' => ['created_by']];
     foreach ($cols as $tb => $cs) foreach ($cs as $c) {
         try { $q = $pdo->prepare("SELECT 1 FROM $tb WHERE $c = ? LIMIT 1"); $q->execute([$id]); if ($q->fetchColumn()) return true; } catch (Throwable $e) { /* table not there (older database) */ }
     }
@@ -286,7 +288,7 @@ function render_users_table(array $users, array $me, bool $showStall): void { ?>
         <td data-label="<?= e(t('th.name')) ?>"><b><?= e($u['name']) ?></b></td>
         <td data-label="<?= e(t('th.username')) ?>" class="mono"><?= e($u['username']) ?></td>
         <td data-label="<?= e(t('th.role')) ?>"><span class="badge b-blue"><?= e(t('role.' . $u['role'])) ?></span></td>
-        <?php if ($showStall): ?><td data-label="<?= e(t('common.stall')) ?>"><?php if ($u['role'] === 'auditor' && audit_ready()): $an = audit_stall_choices(); $ai = auditor_stall_ids((int)$u['id']); echo $ai ? e(implode(', ', array_map(fn($x) => $an[$x]['name'] ?? '—', $ai))) : '—'; elseif ($u['role'] === 'tech' && chat_ready()): $an = audit_stall_choices(); $ai = tech_stall_ids((int)$u['id']); echo $ai ? e(implode(', ', array_map(fn($x) => $an[$x]['name'] ?? '—', $ai))) : '—'; else: ?><?= e($u['stall_name'] ?? '—') ?><?php endif; ?></td><?php endif; ?>
+        <?php if ($showStall): ?><td data-label="<?= e(t('common.stall')) ?>"><?php if ($u['role'] === 'auditor' && audit_ready()): $an = audit_stall_choices(); $ai = auditor_stall_ids((int)$u['id']); echo $ai ? e(implode(', ', array_map(fn($x) => $an[$x]['name'] ?? '—', $ai))) : '—'; elseif ($u['role'] === 'tech' && chat_ready()): $an = audit_stall_choices(); $ai = tech_stall_ids((int)$u['id']); echo $ai ? e(implode(', ', array_map(fn($x) => $an[$x]['name'] ?? '—', $ai))) : '—'; elseif ($u['role'] === 'mgodown'): require_once __DIR__ . '/mfg.php'; echo '🏭 ' . e(t('role.maker')) . ': ' . e(mfg_link_names((int)$u['id'])); else: ?><?= e($u['stall_name'] ?? '—') ?><?php endif; ?></td><?php endif; ?>
         <td data-label="<?= e(t('cat.category')) ?>">
           <?php if ($u['role'] === 'stall_admin' && $showStall && admincats_ready()):
               $sc = stall_cats((int)$u['stall_id']); $mine = ($u['admin_cats'] ?? null) === null ? $sc : array_values(array_filter(explode(',', (string)$u['admin_cats']), 'strlen')); ?>
@@ -404,11 +406,19 @@ function render_user_form(array $me, ?array $stalls, ?array $edit = null): void 
     <?php endif; ?>
     <?php if ($stalls !== null && audit_ready()): ?><div id="audWrap" hidden><?= audit_stall_picker('audNew', $edit && $eRole === 'auditor' ? auditor_stall_ids((int)$edit['id']) : [], $edit && in_array($ev('sections'), ['food', 'book', 'both'], true) && $eRole === 'auditor' ? $ev('sections') : (is_book() ? 'book' : 'food')) ?></div><?php endif; ?>
     <?php if ($stalls !== null && chat_ready()): ?><div id="techWrap" hidden><?= tech_stall_picker('techNew', $edit && $eRole === 'tech' ? tech_stall_ids((int)$edit['id']) : []) ?></div><?php endif; ?>
+    <?php if (in_array('mgodown', $roles, true)): $mkAll = mfg_makers(db()); $mkSel = $edit && $eRole === 'mgodown' ? mfg_links((int)$edit['id']) : []; ?>
+    <fieldset class="field adm-cats-field" id="makerField" hidden><legend>🏭 <?= e(t('role.maker')) ?></legend>
+      <?php foreach ($mkAll as $mi => $mn): ?><label class="cat-chip mini"><input type="checkbox" name="makers[]" value="<?= (int)$mi ?>" <?= in_array((int)$mi, $mkSel, true) ? 'checked' : '' ?>> <?= e($mn) ?></label><?php endforeach; ?>
+      <small class="muted"><?= e(t($mkAll ? 'mfg.makers_note' : 'mfg.makers_none')) ?></small>
+    </fieldset>
+    <?php endif; ?>
     <div class="field-actions"><button class="btn btn-primary"><?= e(t($edit ? 'users.btn_save' : 'users.btn_add')) ?></button><?php if ($edit): ?> <a class="btn btn-ghost" href="<?= e(url('super/users.php')) ?>"><?= e(t('common.cancel')) ?></a><?php endif; ?></div>
   </form>
   <script>(function(){var r=document.getElementById('roleSel'),w=document.getElementById('audWrap');if(r&&w){var u=function(){w.hidden=r.value!=='auditor';};r.addEventListener('change',u);u();}})();</script>
   <script>(function(){var r=document.getElementById('roleSel'),w=document.getElementById('techWrap');if(r&&w){var u=function(){w.hidden=r.value!=='tech';var c=w.querySelectorAll('input');for(var i=0;i<c.length;i++)c[i].disabled=r.value!=='tech';};r.addEventListener('change',u);u();}})();</script>
   <script>(function(){var r=document.getElementById('roleSel'),f=document.getElementById('cashSecField');if(r&&f){var u=function(){f.hidden=['cash','fund','stock'].indexOf(r.value)<0;};r.addEventListener('change',u);u();}})();</script>
+  <script>(function(){var r=document.getElementById('roleSel'),m=document.getElementById('makerField'),s=document.getElementById('stallSel');if(!r||!m)return;var p=r.form.querySelector('[name=pay_perm]');var u=function(){var no=['maker','mgodown','packer'].indexOf(r.value)>-1;m.hidden=r.value!=='mgodown';if(s)s.closest('.field').hidden=no;if(p)p.closest('.field').hidden=no;};r.addEventListener('change',u);u();   /* these roles have no stall and take no money */
+  })();</script>
   <?php if (!$formCats): ?><p class="muted small">⚠️ <?= e(t($stalls === null ? 'cat.none_stall' : 'cat.none_on')) ?></p><?php endif; ?>
   <script>(function(){var r=document.getElementById('roleSel'),f=document.getElementById('catField');if(r&&f){var u=function(){f.hidden=!(r.value==='user'||r.value==='seller');};r.addEventListener('change',u);u();}
     var af=document.getElementById('adminCatsField');   // stall admin: tick the categories he manages (only those of the chosen stall)

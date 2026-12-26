@@ -23,8 +23,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $stalls = $pdo->query('SELECT id, name, type FROM stalls WHERE event_id = ' . ev() . ' AND is_active = 1 ORDER BY type, name')->fetchAll();
-require_once __DIR__ . '/../includes/fund.php'; require_once __DIR__ . '/../includes/chat.php';
-$roles = array_merge(['super_admin', 'stall_admin'], cash_role_on() ? ['cash'] : [], ['stock'], fund_ready() ? ['fund'] : [], (function_exists('audit_ready') && audit_ready()) ? ['auditor'] : [], chat_ready() ? ['tech'] : [], ['seller', 'user']);
+require_once __DIR__ . '/../includes/fund.php'; require_once __DIR__ . '/../includes/chat.php'; require_once __DIR__ . '/../includes/mfg.php';
+$roles = array_merge(['super_admin', 'stall_admin'], cash_role_on() ? ['cash'] : [], ['stock'], fund_ready() ? ['fund'] : [], (function_exists('audit_ready') && audit_ready()) ? ['auditor'] : [], chat_ready() ? ['tech'] : [], mfg_ready() ? array_merge(['maker', 'mgodown'], mfg_pack_ready() ? ['packer'] : []) : [], ['seller', 'user']);
 $roleSel = in_array($_GET['role'] ?? '', $roles, true) ? $_GET['role'] : '';   // '' = all
 $catSel = in_array($_GET['cat'] ?? '', cat_all(), true) ? $_GET['cat'] : '';   // '' = all categories
 $st = $pdo->prepare('SELECT u.*, s.name AS stall_name FROM users u LEFT JOIN stalls s ON s.id = u.stall_id WHERE ' . section_users_sql() . ($roleSel ? ' AND u.role = ?' : '') . ($catSel ? " AND (u.category = '$catSel'" . (uec_ready() ? " OR u.id IN (SELECT x.user_id FROM user_extra_cats x WHERE x.cat_key = '$catSel')" : '') . ')' : '') . ' ORDER BY u.id');

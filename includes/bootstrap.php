@@ -95,7 +95,7 @@ function current_user(): ?array {
 // Roles: super_admin, stall_admin, user (order taker), seller, cash (cash collection), stock (stock manager), fund (fund creator)
 function home_for(string $role): string {
     return ['super_admin' => 'super/index.php', 'stall_admin' => 'stall/stock.php', 'user' => 'user/index.php', 'seller' => 'sales/index.php',
-            'cash' => 'cash/index.php', 'stock' => 'stock/index.php', 'fund' => 'fund/index.php', 'auditor' => 'auditor/index.php', 'tech' => 'tech/index.php', 'main' => 'main/index.php'][$role] ?? 'login.php';
+            'cash' => 'cash/index.php', 'stock' => 'stock/index.php', 'fund' => 'fund/index.php', 'auditor' => 'auditor/index.php', 'tech' => 'tech/index.php', 'maker' => 'maker/index.php', 'mgodown' => 'mgodown/index.php', 'packer' => 'packing/index.php', 'main' => 'main/index.php'][$role] ?? 'login.php';
 }
 
 /** Sends the page / data compressed (about 5-20 times smaller on a phone network). Does nothing when the server already compresses or the browser can not read it. */

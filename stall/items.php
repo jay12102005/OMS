@@ -22,6 +22,10 @@ if ($stallMode) {   // only the categories of his stall
     if (!$stallCats) { flash(t('smk.no_cat'), 'error'); redirect('stall/menu.php'); }
     if (!isset($_GET['cat']) || !in_array($_GET['cat'], $stallCats, true)) $_GET['cat'] = $stallCats[0];
 }
+if (!$stallMode && bom_ready() && !isset($_GET['src_json']) && isset(bom_cats()[(string)($_GET['cat'] ?? $_SESSION['cat_items'] ?? '')])) {   // a BOM category (raw materials): its own small form and list
+    $_SESSION['cat_items'] = (string)($_GET['cat'] ?? $_SESSION['cat_items']);
+    require_once __DIR__ . '/../includes/bom.php'; bom_items_page($_SESSION['cat_items']); exit;
+}
 $cat = cat_pick('items', false, true);   // OFF categories can still get items
 $catOn = cat_is_on($cat, $msid);
 $isBc = cat_is_barcode($cat, $msid);   // Barcode system: no sellers, so a menu is only a list of items
@@ -101,7 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         elseif (!is_numeric($price) || $price < 0 || $price > 99999999) flash(t('items.err_price'), 'error');
         elseif ($badCost) flash(t('pl.err_cost'), 'error');
         elseif ($badAct) flash(t('pl.err_actual'), 'error');
-        elseif (!is_numeric($weight) || $weight < 0 || $weight > 99999999) flash(t('items.err_weight'), 'error');
+        elseif (!is_numeric($weight) || $weight < 0 || $weight > 99999999 || (wt_on() && round((float)$weight, 2) <= 0)) flash(t('items.err_weight'), 'error');
         elseif ($badDisc) flash(t('items.err_disc'), 'error');
         elseif ($packOn && (!is_numeric($packRaw) || $packRaw <= 0 || $packRaw > 99999999)) flash(t('items.err_pack'), 'error');
         elseif ($badStock) flash(t('items.err_stock'), 'error');
@@ -112,6 +116,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->beginTransaction();
             try {
                 if ($id > 0) {
+                    if (wt_on()) { require_once __DIR__ . '/../includes/mfg.php'; mfg_pack_weight($pdo, $id, (float)$weight); }
                     $pdo->prepare('UPDATE items SET name=?, price=?, weight=?, pack_charge=? WHERE id=? AND event_id = ? AND stock_only = 0')->execute([$name, $price, $weight, $pack, $id, ev()]);
                     if (is_book() && disc_ready()) $pdo->prepare('UPDATE items SET discount_pct = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([$disc, $id, ev()]);
                     if (pl_ready()) $pdo->prepare('UPDATE items SET cost_price = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([$costRaw === '' ? null : round((float)$costRaw, 2), $id, ev()]);
@@ -143,7 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($gOnce && $gIn !== '' && preg_match('/^-?\d{1,9}$/', $gWas) && (int)$gIn !== (int)$gWas) {
                         $cur = $pdo->prepare('SELECT warehouse_stock FROM items WHERE id = ? AND event_id = ? AND stock_only = 0 FOR UPDATE'); $cur->execute([$id, ev()]); $was = (int)$cur->fetchColumn();
                         $gNew = max(0, $was + (int)$gIn - (int)$gWas);
-                        if ($was !== $gNew) { $pdo->prepare('UPDATE items SET warehouse_stock = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([$gNew, $id, ev()]); $stockMsg = t('items.stock_set', ['new' => number_format($gNew), 'old' => number_format($was)]); }
+                        if ($was !== $gNew) { $pdo->prepare('UPDATE items SET warehouse_stock = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([$gNew, $id, ev()]); require_once __DIR__ . '/../includes/mfg.php'; mfg_pack_stock($pdo, $id, $gNew - $was); $stockMsg = t('items.stock_set', ['new' => number_format($gNew), 'old' => number_format($was)]); }
                     }
                 } elseif ($gIn !== '' && (int)$gIn > 0) $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([(int)$gIn, $id, ev()]);   // NEW item: its first godown stock
                 $pdo->commit(); if ($stockMsg !== '') flash($stockMsg);
@@ -206,7 +211,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $add = $_POST['add'] ?? '';
         if (!preg_match('/^\d{1,7}$/', (string)$add) || (int)$add < 1) flash(t('items.err_restock'), 'error');
         elseif (!$own($id)) flash(t('err.access_denied'), 'error');
-        else { $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ?')->execute([(int)$add, $id, ev()]); flash(t('items.restocked', ['n' => (int)$add])); }
+        else { $pdo->beginTransaction(); $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ?')->execute([(int)$add, $id, ev()]); require_once __DIR__ . '/../includes/mfg.php'; mfg_pack_stock($pdo, $id, (int)$add); $pdo->commit(); flash(t('items.restocked', ['n' => (int)$add])); }
     } elseif ($action === 'menu_save') {
         $mid = (int)($_POST['menu_id'] ?? 0);
         $today = business_date();
@@ -411,7 +416,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
 <div class="page-head"><h1 class="page-title"><?= e($stallMode ? t('smk.title') : t('items.heading')) ?></h1>
   <?php if ($stallMode): ?><a class="btn btn-outline" href="<?= e(url('stall/menu.php')) ?>">← <?= e(t('nav.stall_menu')) ?></a><?php else: ?><button type="button" class="btn btn-outline" id="cpOpen">➕ <?= e(t('items.copy_btn')) ?></button><?php endif; ?></div>
 <?php if ($stallMode): ?><p class="muted small"><?= e(t('smk.hint')) ?></p><?php endif; ?>
-<?= cat_chips($stallMode ? $stallCats : cat_all(), $cat, false) ?>
+<?= cat_chips($stallMode ? $stallCats : array_merge(cat_all(), bom_ready() ? array_keys(bom_cats()) : []), $cat, false) ?>
 <?php if (!$catOn): ?><div class="alert alert-info">ℹ️ <?= e(t('cat.off_note', ['cat' => cat_name($cat)])) ?></div><?php endif; ?>
 
 
@@ -508,7 +513,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
       <?php if (pl_ready()): ?><label class="field"><span><?= e(t('pl.f_cost', ['cur' => CURRENCY])) ?></span><input type="number" name="cost_price" min="0" step="0.01" inputmode="decimal" value="<?= e($edit['cost_price'] ?? '') ?>"></label><?php endif; ?>
       <?php if (pl_ready() && pl_actual_ready()): ?><label class="field"><span><?= e(t('pl.f_actual', ['cur' => CURRENCY])) ?></span><input type="number" name="actual_price" min="0" step="0.01" inputmode="decimal" value="<?= e($edit['actual_price'] ?? '') ?>"></label><?php endif; ?>
       <label class="field"><span><?= e(t('items.f_price', ['cur' => CURRENCY])) ?></span><input type="number" name="price" required min="0" step="0.01" inputmode="decimal" value="<?= e($edit['price'] ?? '') ?>"></label>
-      <?php if (wt_on()): ?><label class="field"><span><?= e(t('items.f_weight')) ?></span><input type="number" name="weight" required min="0" step="0.01" inputmode="decimal" value="<?= e($edit['weight'] ?? '') ?>"></label><?php endif; ?>
+      <?php if (wt_on()): ?><label class="field"><span><?= e(t('items.f_weight')) ?></span><input type="number" name="weight" required min="0.01" step="0.01" inputmode="decimal" value="<?= (float)($edit['weight'] ?? 0) > 0 ? e($edit['weight']) : '' ?>"></label><?php endif; ?>
     </div>
     <div class="form-row">
     <?php if (is_book()): ?>

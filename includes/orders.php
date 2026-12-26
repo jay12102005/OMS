@@ -27,10 +27,25 @@ function dlv_device($id): string {
     return trim($k . ' ' . $id);
 }
 function serving_scan_only(): bool { return setting_get('serving_scan_only', '0') === '1'; }   // Settings > Other setting. ON = the Serving gives items only from an opened coupon (scan / code); Pending and All orders show only the counts
-function seller_day_scope_sql(PDO $pdo, int $sellerId, string $day, bool $pendingOnly = false): string {
+/** the items this seller gives on that day, as "1,2,3" ("0" = none) */
+function seller_day_items(PDO $pdo, int $sellerId, string $day): string {
     $q = $pdo->prepare('SELECT i.id FROM (SELECT ? AS sid) p JOIN items i ON i.event_id = ' . (int)ev() . ' WHERE ' . eff_seller_sql('i.id', '?', 'p.sid'));
     $q->execute(array_merge([$sellerId], array_fill(0, substr_count(eff_seller_sql('i.id', '?', 'p.sid'), '?'), $day)));
-    $ids = implode(',', array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN))) ?: '0';
+    return implode(',', array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN))) ?: '0';
+}
+/** Serving > By item: what still has to be given of today's coupons, per item (the same coupons as the Pending list), grouped by category: [['cat','qty','items' => [['name','code','qty','n']]]]; n = coupons */
+function seller_pending_items(PDO $pdo, int $sellerId): array {
+    $ids = seller_day_items($pdo, $sellerId, business_date());
+    $own = order_cross_on() ? '' : ' AND o.stall_id = (SELECT us.stall_id FROM users us WHERE us.id = ' . $sellerId . ')';
+    $q = $pdo->prepare('SELECT i.id, i.name, i.category, ' . (barcode_ready() ? 'i.barcode' : 'NULL') . ' AS code, x.qty, x.n FROM (SELECT oi.item_id, SUM(oi.qty - oi.delivered_qty) AS qty, COUNT(DISTINCT oi.order_id) AS n FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        WHERE ' . order_event_sql('o') . suspect_not_order_sql('o') . $own . " AND o.created_at >= ? AND oi.item_id IN ($ids) AND " . (order_items_has_is_open() ? 'oi.is_open = 1' : 'oi.delivered_qty < oi.qty') . ' GROUP BY oi.item_id) x JOIN items i ON i.id = x.item_id ORDER BY x.qty DESC, i.name');
+    $q->execute([today_start()]); $out = [];
+    foreach ($q->fetchAll() as $r) { $c = (string)$r['category']; $out[$c] = $out[$c] ?? ['cat' => cat_name($c), 'qty' => 0, 'items' => []]; $out[$c]['qty'] += (int)$r['qty']; $out[$c]['items'][] = ['name' => $r['name'], 'code' => (string)$r['code'], 'qty' => (int)$r['qty'], 'n' => (int)$r['n']]; }
+    $s = []; foreach (cat_all() as $c) if (isset($out[$c])) { $s[] = $out[$c]; unset($out[$c]); }
+    return array_merge($s, array_values($out));
+}
+function seller_day_scope_sql(PDO $pdo, int $sellerId, string $day, bool $pendingOnly = false): string {
+    $ids = seller_day_items($pdo, $sellerId, $day);
     $own = order_cross_on() ? '' : ' AND o.stall_id = (SELECT us.stall_id FROM users us WHERE us.id = ' . $sellerId . ')';
     $open = !$pendingOnly ? '' : (order_items_has_is_open() ? ' AND sx.is_open = 1' : ' AND sx.delivered_qty < sx.qty');
     return order_event_sql('o') . suspect_not_order_sql('o') . $own . ($pendingOnly

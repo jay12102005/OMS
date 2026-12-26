@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/settings_ui.php';
 require_once __DIR__ . '/../includes/self_order.php';
 require_once __DIR__ . '/../includes/suspect_refund.php';
 require_once __DIR__ . '/../includes/orders.php';
+require_once __DIR__ . '/../includes/mfg.php';
 $me = require_login(['super_admin']);
 $pdo = db(); $ready = app_settings_ready();
 $stalls = $pdo->query('SELECT id, name FROM stalls WHERE event_id = ' . ev() . " AND type = 'food' ORDER BY name")->fetchAll();
@@ -23,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         setting_set('susp_refund_stalls', implode(',', $pick)); flash(t('cset.saved'));
     }
     elseif ($a === 'sso_on') { $on = (string)($_POST['on'] ?? '0') === '1'; setting_set('serving_scan_only', $on ? '1' : '0'); flash(t($on ? 'sso.on_done' : 'sso.off_done')); }
+    elseif ($a === 'mfg_on') { $on = (string)($_POST['on'] ?? '0') === '1'; if ($on && !mfg_ready()) flash(t('mfg.err_sql'), 'error'); else { setting_set('mfg_on', $on ? '1' : '0'); flash(t($on ? 'mfg.on_done' : 'mfg.off_done')); } }
     redirect('super/settings_other.php');
 }
 // Delivery record: every delivery of one coupon - who, when, how (scan / typed code / list) and from which phone
@@ -79,6 +81,13 @@ settings_tabs('other');
   <h2 class="gd-head"><span>📷 <?= e(t('sso.title')) ?></span>
     <form method="post" class="gd-sw"><?= csrf_field() ?><input type="hidden" name="action" value="sso_on"><input type="hidden" name="on" value="<?= $cOn ? '0' : '1' ?>"><button class="gd-btn <?= $cOn ? 'on' : 'off' ?>"><i></i><span><?= e(t($cOn ? 'gd.on' : 'gd.off')) ?></span></button></form></h2>
   <p class="muted small"><?= e(t('sso.set_note')) ?></p>
+</section>
+<?php $mOn = mfg_on(); ?>
+<section class="card">
+  <h2 class="gd-head"><span>🏭 <?= e(t('mfg.menu')) ?></span>
+    <form method="post" class="gd-sw"><?= csrf_field() ?><input type="hidden" name="action" value="mfg_on"><input type="hidden" name="on" value="<?= $mOn ? '0' : '1' ?>"><button class="gd-btn <?= $mOn ? 'on' : 'off' ?>"><i></i><span><?= e(t($mOn ? 'gd.on' : 'gd.off')) ?></span></button></form></h2>
+  <p class="muted small"><?= e(t('mfg.set_note')) ?></p>
+  <?php if (!mfg_ready()): ?><p class="alert alert-error"><?= e(t('mfg.err_sql')) ?></p><?php endif; ?>
 </section>
 <section class="card" id="dlr">
   <h2>🔎 <?= e(t('dlr.title')) ?></h2>

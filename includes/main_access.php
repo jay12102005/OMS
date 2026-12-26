@@ -4,21 +4,21 @@
 
 /** page permission => label key. 'ev_manage' = create / rename / activate events (main panel), the others = pages of the super admin menu */
 const MAIN_PERMS = [
-    'ev_manage' => 'mp.ev_manage', 'dash' => 'nav.dashboard', 'stalls' => 'nav.stalls', 'items' => 'nav.items', 'stockitems' => 'nav.stock_items', 'dmg' => 'dmg.menu', 'dcr' => 'dcr.menu', 'bhet' => 'bhet.admin_menu', 'users' => 'nav.users',
-    'orders' => 'nav.stall_report', 'cashrep' => 'nav.cash_report', 'tally' => 'nav.tally', 'fundrep' => 'nav.fund_report', 'predrep' => 'prd.menu', 'plrep' => 'pl.menu', 'gdrrep' => 'gdr.menu', 'settings' => 'nav.settings',
+    'ev_manage' => 'mp.ev_manage', 'dash' => 'nav.dashboard', 'recipe' => 'nav.recipe', 'stalls' => 'nav.stalls', 'items' => 'nav.items', 'stockitems' => 'nav.stock_items', 'dmg' => 'dmg.menu', 'dcr' => 'dcr.menu', 'bhet' => 'bhet.admin_menu', 'users' => 'nav.users',
+    'orders' => 'nav.stall_report', 'cashrep' => 'nav.cash_report', 'tally' => 'nav.tally', 'fundrep' => 'nav.fund_report', 'predrep' => 'prd.menu', 'plrep' => 'pl.menu', 'gdrrep' => 'gdr.menu', 'stockan' => 'msr.menu_sa', 'settings' => 'nav.settings',
     'stock' => 'mp.stock', 'usercash' => 'mp.usercash', 'stallusers' => 'mp.stallusers',
 ];
 /** script (relative to the project folder) => permission */
 const MAIN_PAGE_PERM = [
-    'super/index.php' => 'dash', 'super/stalls.php' => 'stalls', 'stall/items.php' => 'items', 'super/stock_items.php' => 'stockitems', 'super/damage.php' => 'dmg', 'super/direct_approvals.php' => 'dcr', 'super/bhet.php' => 'bhet', 'super/gbhet.php' => 'bhet', 'super/users.php' => 'users',
+    'super/index.php' => 'dash', 'super/recipe.php' => 'recipe', 'super/stalls.php' => 'stalls', 'stall/items.php' => 'items', 'super/stock_items.php' => 'stockitems', 'super/damage.php' => 'dmg', 'super/direct_approvals.php' => 'dcr', 'super/bhet.php' => 'bhet', 'super/gbhet.php' => 'bhet', 'super/users.php' => 'users',
     'stall/orders.php' => 'orders', 'stall/export.php' => 'orders', 'stall/matrix_export.php' => 'orders', 'cash/report.php' => 'cashrep', 'super/tally.php' => 'tally', 'super/fund_report.php' => 'fundrep', 'super/prediction_report.php' => 'predrep', 'super/pl_report.php' => 'plrep', 'super/pl_export.php' => 'plrep',
     'super/settings.php' => 'settings', 'super/settings_password.php' => 'settings', 'super/settings_cats.php' => 'settings', 'super/settings_menu.php' => 'settings',
-    'super/settings_multi.php' => 'settings', 'super/settings_gdr.php' => 'settings', 'super/settings_other.php' => 'settings', 'super/gdr_report.php' => 'gdrrep', 'super/settings_coupon.php' => 'settings', 'super/settings_cash.php' => 'settings',
+    'super/settings_multi.php' => 'settings', 'super/settings_gdr.php' => 'settings', 'super/settings_other.php' => 'settings', 'super/gdr_report.php' => 'gdrrep', 'super/stock_analysis.php' => 'stockan', 'super/settings_coupon.php' => 'settings', 'super/settings_cash.php' => 'settings',
     'stall/stock.php' => 'stock', 'stall/stock_return.php' => 'stock', 'stall/user_cash.php' => 'usercash', 'stall/direct.php' => 'usercash', 'stall/users.php' => 'stallusers',
 ];
 /** first page of a super admin menu that a staff member may open (the page he lands on after opening an event) */
-const MAIN_LANDING = ['dash' => 'super/index.php', 'stalls' => 'super/stalls.php', 'items' => 'stall/items.php', 'stockitems' => 'super/stock_items.php', 'users' => 'super/users.php',
-    'orders' => 'stall/orders.php', 'cashrep' => 'cash/report.php', 'tally' => 'super/tally.php', 'fundrep' => 'super/fund_report.php', 'predrep' => 'super/prediction_report.php', 'plrep' => 'super/pl_report.php', 'settings' => 'super/settings.php', 'stock' => 'stall/stock.php', 'usercash' => 'stall/user_cash.php', 'stallusers' => 'stall/users.php'];
+const MAIN_LANDING = ['dash' => 'super/index.php', 'recipe' => 'super/recipe.php', 'stalls' => 'super/stalls.php', 'items' => 'stall/items.php', 'stockitems' => 'super/stock_items.php', 'users' => 'super/users.php',
+    'orders' => 'stall/orders.php', 'cashrep' => 'cash/report.php', 'tally' => 'super/tally.php', 'fundrep' => 'super/fund_report.php', 'predrep' => 'super/prediction_report.php', 'plrep' => 'super/pl_report.php', 'stockan' => 'super/stock_analysis.php', 'settings' => 'super/settings.php', 'stock' => 'stall/stock.php', 'usercash' => 'stall/user_cash.php', 'stallusers' => 'stall/users.php'];
 
 function main_staff_ready(): bool {
     static $r = null;

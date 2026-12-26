@@ -357,6 +357,14 @@ function catdyn_ready(): bool {
     return $ok;
 }
 /** the event's categories in display order: key => ['key','name' (null = built-in),'icon' (null = default)] */
+/** The BOM categories (order system 'bom': raw materials for recipes) of the event, same form as cat_rows(). They are NOT in cat_rows() / cat_all(), so no stall, user, menu, cash page or report ever sees them. */
+function bom_cats(): array { cat_rows(); return $GLOBALS['__bom_cats'][ev()] ?? []; }
+/** upgrade.sql section 87: bom_items, recipes, recipe_items */
+function bom_ready(): bool {
+    static $r = null;
+    if ($r === null) { try { $r = catmode_ready() && schema_has("SHOW TABLES LIKE 'bom_items'") && schema_has("SHOW TABLES LIKE 'recipes'") && schema_has("SHOW TABLES LIKE 'recipe_items'"); } catch (Throwable $e) { $r = false; } }
+    return $r;
+}
 function cat_rows(): array {
     static $by = [];
     $eid = ev();
@@ -364,7 +372,7 @@ function cat_rows(): array {
     $out = [];
     if (catdyn_ready()) {
         try { $q = db()->prepare('SELECT cat_key, name, icon' . (catmode_ready() ? ', order_mode' : '') . ' FROM categories WHERE event_id = ? ORDER BY sort_order, id'); $q->execute([$eid]);
-              foreach ($q->fetchAll() as $r) $out[$r['cat_key']] = ['key' => $r['cat_key'], 'name' => $r['name'], 'icon' => $r['icon'], 'mode' => ($r['order_mode'] ?? 'scan') === 'barcode' ? 'barcode' : 'scan']; } catch (Throwable $e) { $out = []; }
+              foreach ($q->fetchAll() as $r) if (($r['order_mode'] ?? '') === 'bom') $GLOBALS['__bom_cats'][$eid][$r['cat_key']] = ['key' => $r['cat_key'], 'name' => $r['name'], 'icon' => $r['icon'], 'mode' => 'bom']; else $out[$r['cat_key']] = ['key' => $r['cat_key'], 'name' => $r['name'], 'icon' => $r['icon'], 'mode' => ($r['order_mode'] ?? 'scan') === 'barcode' ? 'barcode' : 'scan']; } catch (Throwable $e) { $out = []; }
     }
     if (!$out) foreach (CAT_DEFAULTS as $k => $i) $out[$k] = ['key' => $k, 'name' => null, 'icon' => null];
     return $by[$eid] = $out;
@@ -382,12 +390,12 @@ function cat_is_barcode(string $c, int $sid = 0): bool { return cat_mode($c) ===
 function cat_all(): array { return array_keys(cat_rows()); }
 function cat_valid(string $c): bool { return isset(cat_rows()[$c]); }
 function cat_name(string $c): string {
-    $r = cat_rows()[$c] ?? null;
+    $r = cat_rows()[$c] ?? bom_cats()[$c] ?? null;
     if ($r && $r['name'] !== null && $r['name'] !== '') return (string)$r['name'];
     return isset(CAT_DEFAULTS[$c]) ? t('cash.cat.' . $c) : $c;
 }
 function cat_icon(string $c): string {
-    $r = cat_rows()[$c] ?? null;
+    $r = cat_rows()[$c] ?? bom_cats()[$c] ?? null;
     if ($r && $r['icon'] !== null && $r['icon'] !== '') return (string)$r['icon'];
     return CAT_DEFAULTS[$c] ?? '📦';
 }
@@ -466,7 +474,7 @@ function cgrp_collapse(int $stallId, array $cats): array { $gs = cat_groups($sta
 function cat_chips(array $cats, string $sel, bool $withAll = true, string $extra = '', int $chipSid = 0): string {
     $h = '<nav class="cat-tabs">';
     if ($withAll) $h .= '<a href="?cat=&' . $extra . '" class="' . ($sel === '' ? 'on' : '') . '">' . e(t('cat.all')) . '</a>';
-    foreach ($cats as $c) $h .= '<a href="?cat=' . e($c) . ($extra !== '' ? '&' . $extra : '') . '" class="' . ($sel === $c ? 'on' : '') . (cat_is_on($c, $chipSid) ? '' : ' off') . '">' . cat_icon($c) . ' ' . e($chipSid > 0 ? cgrp_name($chipSid, $c) : cat_name($c)) . '</a>';
+    foreach ($cats as $c) $h .= '<a href="?cat=' . e($c) . ($extra !== '' ? '&' . $extra : '') . '" class="' . ($sel === $c ? 'on' : '') . (cat_is_on($c, $chipSid) || isset(bom_cats()[$c]) ? '' : ' off') . '">' . cat_icon($c) . ' ' . e($chipSid > 0 ? cgrp_name($chipSid, $c) : cat_name($c)) . '</a>';
     return $h . '</nav>';
 }
 function cats_ready(): bool {

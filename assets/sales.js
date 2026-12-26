@@ -85,6 +85,16 @@
     listEl.innerHTML = `<div class="stats">${filter === 'open' ? box('sales.cnt_pending', r.total) + box('sales.cnt_all', r.all) : box('sales.cnt_all', r.total)}</div><p class="muted small">${esc(t('sales.scan_only_note'))}</p>`;
   }
 
+  // By item: how many packets of every item are still to be given today, one block per category
+  function renderItems(cats) {
+    shown = ''; $('countInfo').textContent = '';
+    listEl.innerHTML = cats.length ? cats.map(c => `<section class="card order-card by-item"><h2>${esc(c.cat)}</h2>
+      <table class="otable"><thead><tr><th>${esc(t('th.item'))}</th><th class="num">${esc(t('th.pending'))}</th><th class="num">${esc(t('sales.coupons'))}</th></tr></thead>
+      <tbody>${c.items.map(i => `<tr><td class="c-item"><b>${esc(i.name)}</b>${i.code ? `<div class="muted small mono">${esc(i.code)}</div>` : ''}</td><td class="num"><b>${i.qty}</b></td><td class="num">${i.n}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td><b>${esc(t('common.total'))}</b></td><td class="num"><b>${c.qty}</b></td><td></td></tr></tfoot></table></section>`).join('')
+      : `<p class="empty card">${esc(t('sales.none_pending'))}</p>`;
+  }
+
   async function refresh() {
     if (filter === 'scan') return;
     const no = ++reqNo, view = () => [filter, q, limit, dayIn.value].join('|'), asked = view();
@@ -92,10 +102,10 @@
       const r = await get(`${API}?action=list&status=${filter}&q=${encodeURIComponent(q)}&limit=${limit}&day=${encodeURIComponent(dayIn.value || '')}`);
       if (no < applied || asked !== view()) return;
       applied = no;
-      const json = JSON.stringify([r.orders, r.total, r.count_only, r.all]);
+      const json = JSON.stringify([r.orders, r.total, r.count_only, r.all, r.items]);
       if (filter === 'open' && !q && lastTotal !== null && r.total > lastTotal) toast(t('sales.new_orders', {n: r.total - lastTotal}), 'success');
       lastTotal = (filter === 'open' && !q) ? r.total : null;
-      if (json !== lastJson && !typing() && !delivering) { lastJson = json; if (r.count_only) renderCounts(r); else renderList(r.orders, r.total); }   // only when changed, and not while typing
+      if (json !== lastJson && !typing() && !delivering) { lastJson = json; if (r.items) renderItems(r.items); else if (r.count_only) renderCounts(r); else renderList(r.orders, r.total); }   // only when changed, and not while typing
       updated.textContent = new Date().toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
       document.body.classList.remove('offline');
     } catch (e) { document.body.classList.add('offline'); updated.textContent = t('sales.offline'); }

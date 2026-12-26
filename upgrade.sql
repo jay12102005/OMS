@@ -960,3 +960,192 @@ ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS via VARCHAR(4) NULL DEFAULT NULL
 
 -- 86. BOOK COMBO: "Select all button" Yes / No. Yes (1) = the Coupon Cashier page shows a round button on this combo that takes all its books with one tap. Every combo starts with No (0).
 ALTER TABLE menu_combos ADD COLUMN IF NOT EXISTS select_all TINYINT(1) NOT NULL DEFAULT 0;
+
+
+-- 87. BOM + RECIPE: a category can be created with the order system "BOM" (raw materials). Its items are kept in bom_items (barcode, name, cost price, scale, alternative scale) and are used ONLY in recipes.
+--     alt_factor: 1 unit of the scale = alt_factor units of the alternative scale (1 litre = 0.91 kg). recipes: one recipe per normal item; recipe_items: ONE main item (is_main = 1) and the sub items, qty in the item's final scale.
+CREATE TABLE IF NOT EXISTS bom_items (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id INT UNSIGNED NOT NULL,
+  cat_key VARCHAR(20) NOT NULL,
+  barcode VARCHAR(60) NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  cost_price DECIMAL(10,2) NULL DEFAULT NULL,
+  unit VARCHAR(5) NOT NULL DEFAULT 'kg',
+  alt_unit VARCHAR(5) NULL DEFAULT NULL,
+  alt_factor DECIMAL(12,4) NULL DEFAULT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY u_bom_code (event_id, barcode),
+  KEY k_bom_cat (event_id, cat_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS recipes (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id INT UNSIGNED NOT NULL,
+  item_id INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL DEFAULT NULL,
+  UNIQUE KEY u_recipe_item (item_id),
+  KEY k_recipe_event (event_id),
+  CONSTRAINT fk_rcp_item FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS recipe_items (
+  recipe_id INT UNSIGNED NOT NULL,
+  bom_item_id INT UNSIGNED NOT NULL,
+  is_main TINYINT(1) NOT NULL DEFAULT 0,
+  qty DECIMAL(12,4) NOT NULL,
+  sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (recipe_id, bom_item_id),
+  CONSTRAINT fk_rcpi_recipe FOREIGN KEY (recipe_id) REFERENCES recipes (id) ON DELETE CASCADE,
+  CONSTRAINT fk_rcpi_bom FOREIGN KEY (bom_item_id) REFERENCES bom_items (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+
+-- 88. MANUFACTURE ORDERS: two new roles (maker = Manufacturer, mgodown = Raw Material Godown Admin) and their orders. Settings > Other setting switches the Godown Admin's page "Manufacture order" ON / OFF.
+--     mfg_orders: kind 'order' (Godown Admin -> Manufacturer) or 'separate' (Manufacturer's own order of BOM items). mfg_order_items.qty = the MAIN item of the recipe. mfg_needs = the raw items of an accepted order (kept, a later recipe change does not touch them).
+--     mfg_dispatches: one row per Dispatch of the Raw Material Godown Admin; the orders of it get dispatch_id. recipes.est_qty = estimated production of the recipe (optional).
+ALTER TABLE users MODIFY role ENUM('super_admin','stall_admin','user','seller','cash','stock','fund','auditor','tech','maker','mgodown') NOT NULL DEFAULT 'user';
+ALTER TABLE recipes ADD COLUMN IF NOT EXISTS est_qty DECIMAL(12,4) NULL DEFAULT NULL;
+CREATE TABLE IF NOT EXISTS mfg_orders (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id INT UNSIGNED NOT NULL,
+  kind VARCHAR(10) NOT NULL DEFAULT 'order',
+  status VARCHAR(10) NOT NULL DEFAULT 'pending',
+  created_by INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  decided_by INT UNSIGNED NULL DEFAULT NULL,
+  decided_at DATETIME NULL DEFAULT NULL,
+  dispatch_id INT UNSIGNED NULL DEFAULT NULL,
+  KEY k_mfg_open (event_id, status, dispatch_id),
+  KEY k_mfg_disp (dispatch_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS mfg_order_items (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id INT UNSIGNED NOT NULL,
+  item_id INT UNSIGNED NULL DEFAULT NULL,
+  bom_item_id INT UNSIGNED NULL DEFAULT NULL,
+  item_name VARCHAR(150) NOT NULL,
+  unit VARCHAR(5) NOT NULL DEFAULT 'kg',
+  req_qty DECIMAL(12,4) NOT NULL,
+  qty DECIMAL(12,4) NOT NULL,
+  CONSTRAINT fk_mfgi_order FOREIGN KEY (order_id) REFERENCES mfg_orders (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS mfg_needs (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id INT UNSIGNED NOT NULL,
+  line_id INT UNSIGNED NOT NULL,
+  bom_item_id INT UNSIGNED NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  unit VARCHAR(5) NOT NULL DEFAULT 'kg',
+  qty DECIMAL(14,4) NOT NULL,
+  CONSTRAINT fk_mfgn_order FOREIGN KEY (order_id) REFERENCES mfg_orders (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS mfg_dispatches (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id INT UNSIGNED NOT NULL,
+  created_by INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY k_mfgd_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+
+-- 89. RECIPE: the same BOM item can be in a recipe more than once (its own quantity each time), and a recipe can be made with other recipes (sub_recipe_id; its qty = the main item of that recipe).
+ALTER TABLE recipe_items ADD KEY IF NOT EXISTS k_rcpi_recipe (recipe_id);
+ALTER TABLE recipe_items ADD COLUMN IF NOT EXISTS id INT UNSIGNED NOT NULL AUTO_INCREMENT FIRST, DROP PRIMARY KEY, ADD PRIMARY KEY (id);
+ALTER TABLE recipe_items MODIFY bom_item_id INT UNSIGNED NULL DEFAULT NULL;
+ALTER TABLE recipe_items ADD COLUMN IF NOT EXISTS sub_recipe_id INT UNSIGNED NULL DEFAULT NULL AFTER bom_item_id;
+ALTER TABLE recipe_items ADD KEY IF NOT EXISTS k_rcpi_sub (sub_recipe_id);
+
+
+-- 90. RAW MATERIAL STOCK (Raw Material Godown Admin): bom_items.stock (in the item's final scale) and remind_qty (stock equal or below = the item is on the page "Arrival purchase"); mfg_stock_log = every change of the stock (+ added, - dispatched).
+--     mfg_dispatch_items: ordered (need_qty) and really sent (qty) quantity of every item of a dispatch. mfg_orders.reject_by / reject_at: rejected by the Raw Material Godown Admin after the Manufacturer accepted.
+ALTER TABLE bom_items ADD COLUMN IF NOT EXISTS stock DECIMAL(14,3) NOT NULL DEFAULT 0;
+ALTER TABLE bom_items ADD COLUMN IF NOT EXISTS remind_qty DECIMAL(14,3) NULL DEFAULT NULL;
+ALTER TABLE mfg_orders ADD COLUMN IF NOT EXISTS reject_by INT UNSIGNED NULL DEFAULT NULL;
+ALTER TABLE mfg_orders ADD COLUMN IF NOT EXISTS reject_at DATETIME NULL DEFAULT NULL;
+CREATE TABLE IF NOT EXISTS mfg_dispatch_items (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  dispatch_id INT UNSIGNED NOT NULL,
+  bom_item_id INT UNSIGNED NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  unit VARCHAR(5) NOT NULL DEFAULT 'kg',
+  need_qty DECIMAL(14,4) NOT NULL,
+  qty DECIMAL(14,4) NOT NULL,
+  KEY k_mfgdi_disp (dispatch_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS mfg_stock_log (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id INT UNSIGNED NOT NULL,
+  bom_item_id INT UNSIGNED NOT NULL,
+  qty DECIMAL(14,3) NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  dispatch_id INT UNSIGNED NULL DEFAULT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY k_mfgsl_event (event_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- 91. RAW MATERIAL STOCK REPORT (first in first out): purchase price of 1 unit (the item's final scale) of every stock entry. Entries made before this get the cost price of their BOM item.
+ALTER TABLE mfg_stock_log ADD COLUMN IF NOT EXISTS cost_price DECIMAL(14,4) NULL DEFAULT NULL;
+UPDATE mfg_stock_log l JOIN bom_items b ON b.id = l.bom_item_id SET l.cost_price = b.cost_price / CASE WHEN COALESCE(b.alt_unit, '') <> '' AND b.alt_factor > 0 THEN b.alt_factor ELSE 1 END WHERE l.cost_price IS NULL AND l.qty > 0 AND b.cost_price IS NOT NULL;
+
+-- 92. MANUFACTURE ORDERS: the estimated production of every item is kept in the order (a later change of the recipe does not change old orders).
+ALTER TABLE mfg_order_items ADD COLUMN IF NOT EXISTS est_qty DECIMAL(14,4) NULL DEFAULT NULL;
+
+-- 93. PARTIAL ACCEPT of the Raw Material Godown Admin: mfg_needs.sent_qty = quantity already accepted (null = none, or an order from before), the rest of the order stays open. mfg_dispatches.is_partial: 1 = Partial accept, 0 = Full accept.
+--     mfg_dispatch_orders: the orders of every dispatch (one order can be in several); mfg_orders.dispatch_id = the dispatch that finished it.
+ALTER TABLE mfg_needs ADD COLUMN IF NOT EXISTS sent_qty DECIMAL(14,4) NULL DEFAULT NULL;
+ALTER TABLE mfg_dispatches ADD COLUMN IF NOT EXISTS is_partial TINYINT(1) NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS mfg_dispatch_orders (
+  dispatch_id INT UNSIGNED NOT NULL,
+  order_id INT UNSIGNED NOT NULL,
+  PRIMARY KEY (dispatch_id, order_id),
+  KEY k_mfgdo_order (order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+INSERT IGNORE INTO mfg_dispatch_orders (dispatch_id, order_id) SELECT dispatch_id, id FROM mfg_orders WHERE dispatch_id IS NOT NULL;
+
+-- 94. PARTIAL / FULL ACCEPT for every raw item separately: is_closed = 1 when the item of this order was finished with Full accept (what was not sent will not be sent any more).
+ALTER TABLE mfg_needs ADD COLUMN IF NOT EXISTS is_closed TINYINT(1) NOT NULL DEFAULT 0;
+UPDATE mfg_needs n JOIN mfg_orders o ON o.id = n.order_id SET n.is_closed = 1 WHERE o.dispatch_id IS NOT NULL AND n.is_closed = 0;
+
+-- 95. INTERNAL GODOWN of the Manufacturer: mfg_internal = his own stock per raw item, mfg_internal_log = every movement (+ extra that was sent, - used because less was sent with Full accept).
+--     mfg_needs.int_qty: + = this order got it from the internal godown, - = extra of this order that went into it.
+CREATE TABLE IF NOT EXISTS mfg_internal (
+  maker_id INT UNSIGNED NOT NULL,
+  bom_item_id INT UNSIGNED NOT NULL,
+  event_id INT UNSIGNED NOT NULL,
+  stock DECIMAL(14,4) NOT NULL DEFAULT 0,
+  PRIMARY KEY (maker_id, bom_item_id),
+  KEY k_mfgin_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS mfg_internal_log (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id INT UNSIGNED NOT NULL,
+  maker_id INT UNSIGNED NOT NULL,
+  bom_item_id INT UNSIGNED NOT NULL,
+  qty DECIMAL(14,4) NOT NULL,
+  order_id INT UNSIGNED NOT NULL,
+  dispatch_id INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY k_mfginl_maker (event_id, maker_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+ALTER TABLE mfg_needs ADD COLUMN IF NOT EXISTS int_qty DECIMAL(14,4) NOT NULL DEFAULT 0;
+
+-- 96. PACKAGING: new role packer (Packaging Admin). mfg_orders.packing_at = the Manufacturer pressed "Proceed to packing"; mfg_packs = packet size (gram / ml / pieces) x packets of every order line.
+ALTER TABLE users MODIFY role ENUM('super_admin','stall_admin','user','seller','cash','stock','fund','auditor','tech','maker','mgodown','packer') NOT NULL DEFAULT 'user';
+ALTER TABLE mfg_orders ADD COLUMN IF NOT EXISTS packing_at DATETIME NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS packing_by INT UNSIGNED NULL DEFAULT NULL;
+CREATE TABLE IF NOT EXISTS mfg_packs (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id INT UNSIGNED NOT NULL,
+  line_id INT UNSIGNED NOT NULL,
+  size DECIMAL(12,3) NOT NULL,
+  packets INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY k_mfgpk_order (order_id, line_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- 97. PACKAGING -> GODOWN STOCK: mfg_packs.item_id = the item (barcode) that was packed. Saving the packing adds its packets to the godown stock of that item.
+ALTER TABLE mfg_packs ADD COLUMN IF NOT EXISTS item_id INT UNSIGNED NULL DEFAULT NULL AFTER line_id;
+
+-- 98. PACKAGING shows the stock updates of the Super Admin: mfg_packs.adj = how much of the packets came from changing the godown stock on the Items page (packets = packed + adj). It never changes the stock.
+ALTER TABLE mfg_packs ADD COLUMN IF NOT EXISTS adj INT NOT NULL DEFAULT 0 AFTER packets, ADD INDEX IF NOT EXISTS k_mfgpk_item (item_id);
