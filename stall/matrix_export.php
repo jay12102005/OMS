@@ -15,7 +15,7 @@ $chk = $pdo->prepare("SELECT id FROM stalls WHERE event_id = " . ev() . " AND ty
 $ids = array_map('intval', $chk->fetchAll(PDO::FETCH_COLUMN));
 $m = sales_matrix($pdo, $ids, $from, $to, matrix_mode($_GET), matrix_cat($_GET), matrix_item($_GET), matrix_src($_GET), matrix_ctype($_GET));
 $m['half'] = matrix_half($_GET);   // super admin: only the sold counts
-$vw = $m['half'] ? '' : matrix_view($_GET); $mix = strpos($vw, ',') !== false ? matrix_mix($pdo, $m, $ids, $vw, matrix_item($_GET)) : null;   // several view keys (Sold + Suspected): the same side by side table as on the page
+$vw = $m['half'] ? '' : matrix_view($_GET); $mix = $vw !== '' && $vw !== 'sold' ? matrix_mix($pdo, $m, $ids, $vw, matrix_item($_GET)) : null;   // Unsold / Suspected, or several view keys (Sold + Suspected): the same table as on the page
 $tag = ($from === $to ? $from : $from . '_to_' . $to) . (count($ids) === 1 ? '-stall' . $ids[0] : (!empty($sel) ? '-stalls-' . implode('-', $ids) : '-all-stalls')) . (matrix_cat($_GET) !== '' ? '-' . str_replace(',', '-', matrix_cat($_GET)) : '');
 if ($mix && ($_GET['format'] ?? 'xlsx') === 'xlsx') matrix_mix_xlsx($mix, $m, 'sales-report-' . str_replace(',', '-', $vw) . '-' . $tag . '.xlsx');
 if (($_GET['format'] ?? 'xlsx') === 'xlsx') sales_matrix_xlsx($m, 'sales-report-' . ($m['half'] ? 'half-' : '') . $tag . '.xlsx');
@@ -24,7 +24,7 @@ bk_hook('matrix', $m);
 <html lang="<?= e(current_lang()) ?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e(t('rep.heading')) ?> <?= e(matrix_period($m)) ?></title>
 <style>
-@page{size:A4 <?= $mix || count($m['stalls']) + count($m['split'] ?? []) > 7 ? 'landscape' : 'portrait' ?>;margin:10mm}
+@page{size:A4 <?= ($mix && count($mix['kinds']) > 1) || count($mix['slots'] ?? []) > 7 || count($m['stalls']) + count($m['split'] ?? []) > 7 ? 'landscape' : 'portrait' ?>;margin:10mm}
 body{margin:0;font:12px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Gujarati","Noto Sans Devanagari","Nirmala UI",sans-serif;color:#172a3a}
 .bar{background:#172a3a;color:#fff;padding:.6rem 1rem;display:flex;gap:.8rem;align-items:center}.bar span{flex:1}.bar button{font:inherit;font-weight:600;border:0;border-radius:6px;padding:.45rem .9rem;background:#0b6e5f;color:#fff;cursor:pointer}
 .page{max-width:1100px;margin:0 auto;padding:1rem}h1{font-size:18px;margin:0 0 .2rem}.muted{color:#5b6b78}

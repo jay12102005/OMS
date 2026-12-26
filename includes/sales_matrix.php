@@ -171,10 +171,9 @@ function render_stall_pick(array $food, array $sel, array $keep): void {
 /** the report itself for the picked view(s): '' = the full sheet; several views = one table with the picked figures side by side */
 function render_matrix_views(PDO $pdo, array $m, array $stallIds, string $views, int $itemId = 0): void {
     if ($views === '') { render_sales_matrix($m); return; }
-    if (strpos($views, ',') !== false) { render_matrix_mix(matrix_mix($pdo, $m, $stallIds, $views, $itemId)); return; }
-    if ($views === 'sold') render_sales_matrix($m, true); else render_flow_view($pdo, $m, $stallIds, $views, $itemId);
+    if ($views === 'sold') render_sales_matrix($m, true); else render_matrix_mix(matrix_mix($pdo, $m, $stallIds, $views, $itemId));
 }
-/** Several view keys ON together (Sold + Unsold + Suspected): ONE table - under every date / stall one column per picked key, side by side. $m = sales_matrix(). Used by the page, the Excel and the PDF.
+/** Several view keys ON together (Sold + Unsold + Suspected): ONE table - under every date / stall one column per picked key, side by side. Only Unsold or only Suspected: the same sheet as Sold only (stall and date wise). $m = sales_matrix(). Used by the page, the Excel and the PDF.
  *  Returns kinds [key => label], heads [[name, slots]], slots [[id, name, tot]], rows, qty / amt [slot][key], sum [key => [qty, amount, packing]] */
 function matrix_mix(PDO $pdo, array $m, array $stallIds, string $views, int $itemId = 0): array {
     $lab = ['sold' => t(($m['src'] ?? '') === 'godown' ? 'if.godown_out' : 'so.flow_sold'), 'unsold' => t('so.flow_unsold'), 'susp' => t('so.flow_susp')];
@@ -220,34 +219,37 @@ function matrix_mix(PDO $pdo, array $m, array $stallIds, string $views, int $ite
             else { [$v, $a] = $open[$id][$s['id']][$k] ?? [0, 0.0]; $run[$k] = [($run[$k][0] ?? 0) + $v, ($run[$k][1] ?? 0.0) + $a]; $row['q'][$k] += $v; $row['a'][$k] += $a; }
             $row['c'][$i][$k] = $v; $qty[$i][$k] = ($qty[$i][$k] ?? 0) + $v; $amt[$i][$k] = ($amt[$i][$k] ?? 0.0) + $a;
         }
-        if (array_sum($row['q']) > 0) $rows[] = $row;
+        if (!$row['q'] || array_sum($row['q']) === 0) continue;
+        if (empty($row['q']['sold'])) $row['rate'] = round(array_sum($row['a']) / array_sum($row['q']), 2);   // nothing sold: the rate of the open packets
+        $rows[] = $row;
     }
     if ($sold) foreach ($slots as $i => $s) $amt[$i]['sold'] = (float)($m['camt']['col'][$s['id']][0] ?? 0);
     $lines = [];   // under the table: [label, amount, bold]
     if ($sold) $lines = ($m['src'] ?? '') === 'godown' ? [[t('if.godown_amt'), (float)$m['sub'], true]] : (!empty($m['bk']) ? [[t('mx.sub_orig'), $m['sub'], true], [t('mx.disc_total'), -$m['disc'], false], [t('mx.final_price'), round($m['sub'] - $m['disc'], 2), true]] : [[t('mx.sub_total'), (float)$m['sub'], true]]);
     if (isset($kinds['unsold'])) { $lines[] = [t('mx.i_unsold', ['n' => $sum['unsold'][0]]), $sum['unsold'][1], true]; if ($sum['unsold'][2] > 0) $lines[] = [t('mx.i_unsold_pack'), $sum['unsold'][2], false]; }
     if (isset($kinds['susp'])) { $lines[] = [t('mx.i_susp', ['n' => $sum['susp'][0]]), $sum['susp'][1], true]; if ($sum['susp'][2] > 0) $lines[] = [t('mx.suspect_pack'), $sum['susp'][2], false]; }
+    if (count($kinds) === 1 && !$sold && ($z = $sum[array_key_first($kinds)])[2] > 0) $lines[] = [t('common.total'), $z[1] + $z[2], true];   // items + packing
     return ['kinds' => $kinds, 'heads' => $heads, 'slots' => $slots, 'rows' => $rows, 'qty' => $qty, 'amt' => $amt, 'sum' => $sum, 'lines' => $lines, 'split' => $sold ? ($m['split'] ?? []) : []];
 }
 /** an amount in a narrow cell: no .00, empty when 0 */
 function matrix_short(float $v): string { $v = round($v, 2); return $v == 0.0 ? '' : number_format($v, floor($v) == $v ? 0 : 2); }
 function render_matrix_mix(array $x): void {
-    $K = $x['kinds']; $k = count($K); $ns = count($x['slots']); $sp = $x['split']; $all = 1 + $ns * $k + count($sp) + $k + 1 + $k;
-    $cls = fn(string $kind, bool $st) => 'num' . ($kind === 'sold' ? '' : ($kind === 'susp' ? ' sp' : ' un')) . ($st ? ' st' : '');
+    $K = $x['kinds']; $k = count($K); $one = $k === 1; $hr = $one ? 2 : 3; $num = $one ? fn(float $v) => $v == 0.0 ? '' : matrix_num($v) : 'matrix_short'; $ns = count($x['slots']); $sp = $x['split']; $all = 1 + $ns * $k + count($sp) + $k + 1 + $k;
+    $cls = fn(string $kind, bool $st) => 'num' . ($kind === 'sold' || $one ? '' : ($kind === 'susp' ? ' sp' : ' un')) . ($st ? ' st' : '');
     $sub = function () use ($K) { foreach ($K as $kind => $l) echo '<th' . ($kind === 'sold' ? '' : ' class="' . ($kind === 'susp' ? 'sp' : 'un') . '"') . '>' . e($l) . '</th>'; }; ?>
-<div class="st-wrap"><table class="matrix mx-wide mx-mix">
+<div class="st-wrap"><table class="matrix<?= $one ? (count($x['heads']) > 1 ? ' mx-wide' : '') : ' mx-wide mx-mix' ?>">
   <thead>
-    <tr><th rowspan="3" class="l"><?= e(t('th.item')) ?></th><?php foreach ($x['heads'] as [$n, $c]): ?><th colspan="<?= max(1, $c * $k) ?>"><?= e($n) ?></th><?php endforeach; ?><?php foreach ($sp as $cn): ?><th rowspan="3"><?= e($cn) ?></th><?php endforeach; ?><th colspan="<?= $k ?>" rowspan="2"><?= e(t('common.total')) ?></th><th rowspan="3"><?= e(t('th.rate')) ?></th><th colspan="<?= $k ?>" rowspan="2"><?= e(t('th.amount')) ?></th></tr>
-    <tr><?php foreach ($x['slots'] as $s): ?><th colspan="<?= $k ?>"><?= e($s['name']) ?></th><?php endforeach; ?></tr>
-    <tr><?php foreach ($x['slots'] as $_) $sub(); $sub(); $sub(); ?></tr>
+    <tr><th rowspan="<?= $hr ?>" class="l"><?= e(t('th.item')) ?></th><?php foreach ($x['heads'] as [$n, $c]): ?><th colspan="<?= max(1, $c * $k) ?>"><?= e($n) ?></th><?php endforeach; ?><?php foreach ($sp as $cn): ?><th rowspan="<?= $hr ?>"><?= e($cn) ?></th><?php endforeach; ?><th colspan="<?= $k ?>" rowspan="2"><?= e($one ? t('common.total') . ' ' . current($K) : t('common.total')) ?></th><th rowspan="<?= $hr ?>"><?= e(t('th.rate')) ?></th><th colspan="<?= $k ?>" rowspan="2"><?= e(t('th.amount')) ?></th></tr>
+    <tr><?php foreach ($x['slots'] as $s): ?><th colspan="<?= $k ?>"<?= $one && !empty($s['tot']) ? ' class="st"' : '' ?>><?= e($s['name']) ?></th><?php endforeach; ?></tr>
+    <?php if (!$one): ?><tr><?php foreach ($x['slots'] as $_) $sub(); $sub(); $sub(); ?></tr><?php endif; ?>
   </thead>
   <tbody>
   <?php foreach ($x['rows'] as $r): ?>
-    <tr><td class="l"><?= e($r['name']) ?></td><?php foreach ($x['slots'] as $i => $s) foreach ($K as $kind => $_): ?><td class="<?= $cls($kind, !empty($s['tot'])) ?>"><?= $r['c'][$i][$kind] ?: '' ?></td><?php endforeach; ?><?php foreach ($sp as $ck => $_): ?><td class="num"><?= (int)($r['cb'][$ck] ?? 0) ?: '' ?></td><?php endforeach; ?><?php foreach ($K as $kind => $_): ?><td class="<?= $cls($kind, true) ?>"><?= $r['q'][$kind] ?: '' ?></td><?php endforeach; ?><td class="num"><?= e(matrix_num($r['rate'])) ?></td><?php foreach ($K as $kind => $_): ?><td class="<?= $cls($kind, false) ?>"><?= e(matrix_short($r['a'][$kind])) ?></td><?php endforeach; ?></tr>
+    <tr><td class="l"><?= e($r['name']) ?></td><?php foreach ($x['slots'] as $i => $s) foreach ($K as $kind => $_): ?><td class="<?= $cls($kind, !empty($s['tot'])) ?>"><?= $r['c'][$i][$kind] ?: '' ?></td><?php endforeach; ?><?php foreach ($sp as $ck => $_): ?><td class="num"><?= (int)($r['cb'][$ck] ?? 0) ?: '' ?></td><?php endforeach; ?><?php foreach ($K as $kind => $_): ?><td class="<?= $cls($kind, true) ?>"><?= $r['q'][$kind] ?: '' ?></td><?php endforeach; ?><td class="num"><?= e(matrix_num($r['rate'])) ?></td><?php foreach ($K as $kind => $_): ?><td class="<?= $cls($kind, false) ?>"><?= e($num((float)$r['a'][$kind])) ?></td><?php endforeach; ?></tr>
   <?php endforeach; ?>
   <?php if (!$x['rows']): ?><tr><td colspan="<?= $all ?>" class="muted"><?= e(t('view.none')) ?></td></tr><?php endif; ?>
     <tr class="sum b"><td class="l"><?= e(t('mx.tot_qty')) ?></td><?php foreach ($x['slots'] as $i => $_s) foreach ($K as $kind => $_): ?><td class="num"><?= ($x['qty'][$i][$kind] ?? 0) ?: '' ?></td><?php endforeach; ?><?php foreach ($sp as $ck => $_): ?><td class="num"><?= array_sum(array_map(fn($r) => (int)($r['cb'][$ck] ?? 0), $x['rows'])) ?: '' ?></td><?php endforeach; ?><?php foreach ($K as $kind => $_): ?><td class="num"><?= (int)$x['sum'][$kind][0] ?></td><?php endforeach; ?><?= str_repeat('<td></td>', 1 + $k) ?></tr>
-    <tr class="sum b"><td class="l"><?= e(t('mx.tot_amt')) ?></td><?php foreach ($x['slots'] as $i => $_s) foreach ($K as $kind => $_): ?><td class="num"><?= e(matrix_short((float)($x['amt'][$i][$kind] ?? 0))) ?></td><?php endforeach; ?><?= str_repeat('<td></td>', count($sp) + $k + 1) ?><?php foreach ($K as $kind => $_): ?><td class="num"><?= e(matrix_short($x['sum'][$kind][1])) ?></td><?php endforeach; ?></tr>
+    <tr class="sum b"><td class="l"><?= e(t('mx.tot_amt')) ?></td><?php foreach ($x['slots'] as $i => $_s) foreach ($K as $kind => $_): ?><td class="num"><?= e($num((float)($x['amt'][$i][$kind] ?? 0))) ?></td><?php endforeach; ?><?= str_repeat('<td></td>', count($sp) + $k + 1) ?><?php foreach ($K as $kind => $_): ?><td class="num"><?= e($num((float)$x['sum'][$kind][1])) ?></td><?php endforeach; ?></tr>
   </tbody>
 </table></div>
 <table class="matrix mx-lines"><tbody><?php foreach ($x['lines'] as [$l, $v, $b]): ?><tr class="sum <?= $b ? 'b' : '' ?>"><td class="r"><?= e($l) ?></td><td class="num"><?= e(matrix_num((float)$v)) ?></td></tr><?php endforeach; ?></tbody></table>
@@ -255,15 +257,16 @@ function render_matrix_mix(array $x): void {
 <?php }
 function matrix_mix_xlsx(array $x, array $m, string $filename): void {
     $rows = []; $mg = []; $put = function (int $r, int $c, $v, int $s) use (&$rows) { $rows[$r][$c] = [$v, $s]; }; $L = 'matrix_xlsx_col';
-    $K = array_keys($x['kinds']); $k = count($K); $sp = $x['split']; $w = count($x['slots']) * $k; $a = 1 + $w; $b = $a + count($sp); $last = $b + 2 * $k;   // $a = first combo column, $b = first total column, $last = last amount column
+    $K = array_keys($x['kinds']); $k = count($K); $one = $k === 1;   // one key: no line with Sold / Suspected under the dates
+    $sp = $x['split']; $w = count($x['slots']) * $k; $a = 1 + $w; $b = $a + count($sp); $last = $b + 2 * $k;   // $a = first combo column, $b = first total column, $last = last amount column
     $put(0, 0, report_brand() . ' — ' . t('rep.heading'), 1); $put(1, 0, t('exp.period') . ': ' . matrix_period($m) . ' · ' . implode(' + ', $x['kinds']) . (($cl = matrix_ct_label($m)) !== '' ? ' · ' . t('ct.label') . ': ' . $cl : ''), 2);
     for ($r = 3; $r <= 5; $r++) for ($c = 0; $c <= $last; $c++) $put($r, $c, '', 3);
     $head = function (int $r1, int $c1, int $r2, int $c2, string $t) use ($put, &$mg, $L) { $put($r1, $c1, $t, 3); if ($r1 !== $r2 || $c1 !== $c2) $mg[] = $L($c1) . ($r1 + 1) . ':' . $L($c2) . ($r2 + 1); };
     $head(3, 0, 5, 0, t('th.item')); $c = 1; foreach ($x['heads'] as [$n, $cnt]) { if ($cnt) $head(3, $c, 3, $c + $cnt * $k - 1, (string)$n); $c += $cnt * $k; }
-    foreach ($x['slots'] as $i => $s) { $head(4, 1 + $i * $k, 4, $i * $k + $k, (string)$s['name']); foreach ($K as $j => $kind) $put(5, 1 + $i * $k + $j, $x['kinds'][$kind], 3); }
+    foreach ($x['slots'] as $i => $s) { $head(4, 1 + $i * $k, $one ? 5 : 4, $i * $k + $k, (string)$s['name']); if (!$one) foreach ($K as $j => $kind) $put(5, 1 + $i * $k + $j, $x['kinds'][$kind], 3); }
     foreach (array_values($sp) as $i => $cn) $head(3, $a + $i, 5, $a + $i, (string)$cn);
-    $head(3, $b, 4, $b + $k - 1, t('common.total')); $head(3, $b + $k, 5, $b + $k, t('th.rate')); $head(3, $b + $k + 1, 4, $last, t('th.amount'));
-    foreach ($K as $j => $kind) { $put(5, $b + $j, $x['kinds'][$kind], 3); $put(5, $b + $k + 1 + $j, $x['kinds'][$kind], 3); }
+    $head(3, $b, $one ? 5 : 4, $b + $k - 1, t('common.total') . ($one ? ' ' . $x['kinds'][$K[0]] : '')); $head(3, $b + $k, 5, $b + $k, t('th.rate')); $head(3, $b + $k + 1, $one ? 5 : 4, $last, t('th.amount'));
+    if (!$one) foreach ($K as $j => $kind) { $put(5, $b + $j, $x['kinds'][$kind], 3); $put(5, $b + $k + 1 + $j, $x['kinds'][$kind], 3); }
     $r = 6; $cell = fn($v, int $s) => $v ? [$v, $s] : ['', 4];
     foreach ($x['rows'] as $it) {
         $put($r, 0, $it['name'], 4);
@@ -281,26 +284,6 @@ function matrix_mix_xlsx(array $x, array $m, string $filename): void {
     foreach ($x['lines'] as [$l, $v, $bold]) { $put($r, 0, $l, $bold ? 8 : 9); $put($r, 1, round((float)$v, 2), $bold ? 7 : 6); $r++; }
     matrix_xlsx_out($rows, $mg, $last + 1, $filename);
 }
-/** Unsold / Suspected view: the open packets item by item (qty + amount) for the picked stalls, days and category */
-function render_flow_view(PDO $pdo, array $m, array $stallIds, string $view, int $itemId = 0): void {
-    $oCat = cat_exact_sql('o.category', (string)($m['cat'] ?? ''));
-    $fl = stall_item_flow($pdo, $stallIds, $m['from'], $m['to'], $itemId, $oCat, true);
-    $k = $view === 'susp' ? 'susp' : 'unsold'; $ak = $view === 'susp' ? 'susp_amt' : 'uns_amt';
-    $nm = []; foreach ($pdo->query('SELECT id, name FROM items WHERE event_id = ' . ev())->fetchAll() as $r) $nm[(int)$r['id']] = $r['name'];
-    $rows = []; $tq = 0; $ta = 0.0; $tp = 0.0;
-    foreach ($fl as $id => $f) { if ((int)$f[$k] <= 0) continue; $rows[] = [$nm[$id] ?? ('#' . $id), (int)$f[$k], (float)$f[$ak], (float)($view === 'susp' ? 0 : $f['uns_pack'])]; $tq += (int)$f[$k]; $ta += (float)$f[$ak]; $tp += $view === 'susp' ? 0 : (float)$f['uns_pack']; }
-    usort($rows, fn($a, $b) => strcasecmp($a[0], $b[0]));
-    $pk = $view !== 'susp'; ?>
-<div class="st-wrap"><table class="matrix">
-  <thead><tr><th class="l"><?= e(t('th.item')) ?></th><th><?= e(t('th.qty')) ?></th><th><?= e(t('th.amount')) ?></th><?php if ($pk): ?><th><?= e(t('mx.packing')) ?></th><?php endif; ?></tr></thead>
-  <tbody>
-  <?php foreach ($rows as $r): ?><tr><td class="l"><?= e($r[0]) ?></td><td class="num"><?= (int)$r[1] ?></td><td class="num"><?= e(matrix_num($r[2])) ?></td><?php if ($pk): ?><td class="num"><?= e(matrix_num($r[3])) ?></td><?php endif; ?></tr><?php endforeach; ?>
-  <?php if (!$rows): ?><tr><td colspan="<?= $pk ? 4 : 3 ?>" class="muted"><?= e(t('view.none')) ?></td></tr><?php endif; ?>
-  <tr class="sum b"><td class="l"><?= e(t('common.total')) ?></td><td class="num"><?= $tq ?></td><td class="num"><?= e(matrix_num($ta)) ?></td><?php if ($pk): ?><td class="num"><?= e(matrix_num($tp)) ?></td><?php endif; ?></tr>
-  </tbody>
-</table></div>
-<p class="muted small"><?= e(t($view === 'susp' ? 'view.note_susp' : 'view.note_unsold')) ?></p>
-<?php }
 function matrix_src(array $g): string { return (($g['src'] ?? '') === 'godown') ? 'godown' : 'orders'; }
 function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, string $mode = 'all', string $cat = '', int $itemId = 0, string $src = 'orders', string $ctype = 'all'): array {
     $cmb = "COALESCE(oi.combo_name, '') <> ''"; $cfilter = $ctype === 'combo' ? " AND $cmb" : ($ctype === 'nocombo' ? " AND NOT ($cmb)" : (strncmp($ctype, 'c:', 2) === 0 ? ' AND oi.combo_name = ' . $pdo->quote(substr($ctype, 2)) : ''));
