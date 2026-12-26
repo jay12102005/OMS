@@ -168,14 +168,14 @@ render_stall_bar($me, $stall, 'stock');
     <details class="so-cat card-lite">
     <summary class="sub-title"><span><?= cat_icon($c) ?> <?= e(cat_name($c)) ?> <span class="muted">(<?= count($ci) ?>)</span></span> <span class="badge b-green so-sel" hidden></span></summary>
     <?php if (!$ci): ?><p class="empty"><?= e(t('items.empty')) ?></p><?php else: ?>
-    <?php if ($__both): /* the stock-only items are shown first; the menu items are one tap away */ ?>
-    <div class="so-tabs"><button type="button" class="on" data-so="s" aria-pressed="true"><?= e(t('so.grp_stock')) ?> (<?= count($__soI) ?>)<b hidden></b></button><button type="button" data-so="m" aria-pressed="false"><?= e(t('so.grp_menu')) ?> (<?= count($__menuI) ?>)<b hidden></b></button></div>
+    <?php if ($__both): /* the menu items are shown first; the stock-only items are one tap away */ ?>
+    <div class="so-tabs"><button type="button" class="on" data-so="m" aria-pressed="true"><?= e(t('so.grp_menu')) ?> (<?= count($__menuI) ?>)<b hidden></b></button><button type="button" data-so="s" aria-pressed="false"><?= e(t('so.grp_stock')) ?> (<?= count($__soI) ?>)<b hidden></b></button></div>
     <?php endif; ?>
     <table class="rtable so-table so-priced">
       <thead><tr><th><?= e(t('th.item')) ?></th><th class="num"><?= e(t('th.price')) ?></th><th class="num"><?= e(t('so.current_stock')) ?></th><th class="num"><?= e(t('so.available')) ?></th><th class="num"><?= e(t('so.order_qty')) ?></th></tr></thead>
       <tbody>
       <?php foreach ($ci as $i): ?>
-        <tr<?php if ($__both): ?> data-sog="<?= $i['stock_only'] ? 's' : 'm' ?>"<?= $i['stock_only'] ? '' : ' hidden' ?><?php endif; ?>>
+        <tr<?php if ($__both): ?> data-sog="<?= $i['stock_only'] ? 's' : 'm' ?>"<?= $i['stock_only'] ? ' hidden' : '' ?><?php endif; ?>>
           <td data-label="<?= e(t('th.item')) ?>"><b><?= e($i['name']) ?></b><?= item_code_tag($i) ?><?= $i['stock_only'] ? ' <span class="badge b-grey">' . e(t('so.stock_only_badge')) . '</span>' : '' ?></td>
           <td data-label="<?= e(t('th.price')) ?>" class="num"><?= (float)$i['price'] > 0 ? '<b>' . e(money($i['price'])) . '</b>' : '–' ?></td>
           <td data-label="<?= e(t('so.current_stock')) ?>" class="num"><?= number_format((int)$i['stock']) ?></td>
