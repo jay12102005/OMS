@@ -168,13 +168,14 @@ render_stall_bar($me, $stall, 'stock');
     <details class="so-cat card-lite">
     <summary class="sub-title"><span><?= cat_icon($c) ?> <?= e(cat_name($c)) ?> <span class="muted">(<?= count($ci) ?>)</span></span> <span class="badge b-green so-sel" hidden></span></summary>
     <?php if (!$ci): ?><p class="empty"><?= e(t('items.empty')) ?></p><?php else: ?>
+    <?php if ($__both): /* the stock-only items are shown first; the menu items are one tap away */ ?>
+    <div class="so-tabs"><button type="button" class="on" data-so="s" aria-pressed="true"><?= e(t('so.grp_stock')) ?> (<?= count($__soI) ?>)<b hidden></b></button><button type="button" data-so="m" aria-pressed="false"><?= e(t('so.grp_menu')) ?> (<?= count($__menuI) ?>)<b hidden></b></button></div>
+    <?php endif; ?>
     <table class="rtable so-table so-priced">
       <thead><tr><th><?= e(t('th.item')) ?></th><th class="num"><?= e(t('th.price')) ?></th><th class="num"><?= e(t('so.current_stock')) ?></th><th class="num"><?= e(t('so.available')) ?></th><th class="num"><?= e(t('so.order_qty')) ?></th></tr></thead>
       <tbody>
-      <?php foreach ($ci as $__k => $i): ?>
-        <?php if ($__both && $__k === 0): ?><tr class="so-sep"><td colspan="5"><b><?= e(t('so.grp_menu')) ?></b></td></tr><?php endif; ?>
-        <?php if ($__both && $__k === count($__menuI)): ?><tr class="so-sep"><td colspan="5"><b><?= e(t('so.grp_stock')) ?></b></td></tr><?php endif; ?>
-        <tr>
+      <?php foreach ($ci as $i): ?>
+        <tr<?php if ($__both): ?> data-sog="<?= $i['stock_only'] ? 's' : 'm' ?>"<?= $i['stock_only'] ? '' : ' hidden' ?><?php endif; ?>>
           <td data-label="<?= e(t('th.item')) ?>"><b><?= e($i['name']) ?></b><?= item_code_tag($i) ?><?= $i['stock_only'] ? ' <span class="badge b-grey">' . e(t('so.stock_only_badge')) . '</span>' : '' ?></td>
           <td data-label="<?= e(t('th.price')) ?>" class="num"><?= (float)$i['price'] > 0 ? '<b>' . e(money($i['price'])) . '</b>' : '–' ?></td>
           <td data-label="<?= e(t('so.current_stock')) ?>" class="num"><?= number_format((int)$i['stock']) ?></td>
@@ -236,8 +237,15 @@ render_stall_bar($me, $stall, 'stock');
 </section>
 <?php endif; ?>
 <script>
-function soCount(d) { var n = 0; d.querySelectorAll('input.so-qty').forEach(function (i) { if (parseInt(i.value, 10) > 0) n++; }); var b = d.querySelector('.so-sel'); if (b) { b.hidden = n === 0; b.textContent = n + ' ✓'; } }
-document.querySelectorAll('details.so-cat').forEach(function (d) { d.addEventListener('input', function () { soCount(d); }); });
+function soCount(d) { var n = 0; d.querySelectorAll('input.so-qty').forEach(function (i) { if (parseInt(i.value, 10) > 0) n++; }); var b = d.querySelector('.so-sel'); if (b) { b.hidden = n === 0; b.textContent = n + ' ✓'; }
+  d.querySelectorAll('.so-tabs button').forEach(function (t) { var k = 0, c = t.querySelector('b'); d.querySelectorAll('tr[data-sog="' + t.dataset.so + '"] input.so-qty').forEach(function (i) { if (parseInt(i.value, 10) > 0) k++; }); c.hidden = k === 0; c.textContent = ' ' + k + ' ✓'; }); }
+function soTab(d, g) {   // stock-only items / menu items of one category; typed quantities of the other list stay and are ordered too (its button shows how many)
+  d.querySelectorAll('.so-tabs button').forEach(function (t) { var on = t.dataset.so === g; t.classList.toggle('on', on); t.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  d.querySelectorAll('tr[data-sog]').forEach(function (r) { r.hidden = r.dataset.sog !== g; });
+}
+document.querySelectorAll('.so-tabs button').forEach(function (t) { t.addEventListener('click', function () { soTab(t.closest('details'), t.dataset.so); }); });
+document.querySelectorAll('input.so-qty').forEach(function (i) { i.addEventListener('invalid', function () { var d = i.closest('details'), r = i.closest('tr'); if (d) { d.open = true; if (r && r.dataset.sog) soTab(d, r.dataset.sog); } }); });   // a wrong number in the hidden list: show it
+document.querySelectorAll('details.so-cat').forEach(function (d) { d.addEventListener('input', function () { soCount(d); }); soCount(d); });
 document.querySelectorAll('.so-for').forEach(function (g) {   // per-item quantities: their SUM can never be more than the central stock
   var m = parseInt(g.dataset.max, 10);
   g.addEventListener('input', function (ev) { var t = 0, el = ev.target; g.querySelectorAll('input').forEach(function (i) { t += parseInt(i.value, 10) || 0; }); if (t > m) { el.value = Math.max(0, (parseInt(el.value, 10) || 0) - (t - m)); } });

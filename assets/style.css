@@ -1666,6 +1666,10 @@ body.sec-book .sec-bar,body.sec-book .sec-bar{background:#f0e8dc}
   .nav.fit2 .nav-ic,.nav.fit3 .nav-ic{display:none}
 }
 
+/* stock order list: buttons Stock-only items (shown first) / Menu items */
+.so-tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin:.1rem 0 .6rem}
+.so-tabs button{min-height:42px;padding:.4rem .9rem;border:1px solid var(--brand);border-radius:999px;background:#fff;color:var(--brand);font:inherit;font-weight:700;font-size:.9rem;cursor:pointer}
+.so-tabs button.on{background:var(--brand);color:#fff}
 /* v355: stock order list - menu items and stock-only items shown as two groups */
 .so-table tr.so-sep td{background:var(--sec-bg,#e6efed);padding:.35rem .5rem;font-size:.8rem;border-bottom:1px solid var(--line)}
 
