@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/cash.php';
 require_once __DIR__ . '/../includes/direct.php';
 require_once __DIR__ . '/../includes/collect_rules.php';
+require_once __DIR__ . '/../includes/cash_day.php';
 require_once __DIR__ . '/../includes/layout.php';
 $me = require_login(['cash']);
 $pdo = db();
@@ -60,7 +61,7 @@ if ($date) {
 render_header(t('cash.online_title'), 'cash');
 ?>
 <div class="page-head"><h1 class="page-title"><?= e($stall['name']) ?> · <?= e(t('cash.online_title')) ?></h1>
-  <a class="btn btn-ghost btn-sm" href="<?= e(url('cash/rounds.php?stall=' . $sid)) ?>">← <?= e(t('common.back')) ?></a></div>
+  <a class="btn btn-ghost btn-sm" href="<?= e(url('cash/rounds.php?stall=' . $sid . ($date && cash_work_date($sid, $date)[1] ? '&date=' . $date : ''))) ?>">← <?= e(t('common.back')) ?></a></div>
 
 <form method="get" class="card filters">
   <input type="hidden" name="stall" value="<?= $sid ?>">

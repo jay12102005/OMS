@@ -24,8 +24,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {   // Submit day (cash person) / All
     if (!isset($byStall[$ps]) || !$valid($pd)) flash(t('err.access_denied'), 'error');
     elseif ($act === 'day_submit' && $me['role'] === 'cash') { $err = cash_day_submit($pdo, $ps, $pd, (int)$me['id']); if ($err) flash($err, 'error'); else flash(t('cash.day_submitted')); }
     elseif ($act === 'allow_edit' && $me['role'] === 'super_admin' && cash_edit_ready()) {
-        if (!cash_day_row($pdo, $ps, $pd)) flash(t('cd.err_not_submitted'), 'error');
-        else { $pdo->prepare('INSERT INTO cash_day_edits (stall_id, entry_date, granted_by) VALUES (?,?,?) ON DUPLICATE KEY UPDATE granted_by = VALUES(granted_by), granted_at = CURRENT_TIMESTAMP')->execute([$ps, $pd, (int)$me['id']]); flash(t('cd.allowed')); }
+        if ($pd >= business_date() && !cash_day_row($pdo, $ps, $pd)) flash(t('cd.err_not_submitted'), 'error');
+        else { $pdo->prepare('INSERT INTO cash_day_edits (stall_id, entry_date, granted_by) VALUES (?,?,?) ON DUPLICATE KEY UPDATE granted_by = VALUES(granted_by), granted_at = CURRENT_TIMESTAMP')->execute([$ps, $pd, (int)$me['id']]); flash(t('cd.allowed') . ' ' . $byStall[$ps] . ' · ' . fmt_date(strtotime($pd))); }
     }
     elseif ($act === 'cancel_edit' && $me['role'] === 'super_admin' && cash_edit_ready()) { $pdo->prepare('DELETE FROM cash_day_edits WHERE stall_id = ? AND entry_date = ?')->execute([$ps, $pd]); flash(t('cd.cancelled')); }
     else flash(t('err.access_denied'), 'error');
@@ -118,6 +118,7 @@ render_header(t('nav.cash_report'), 'cashrep');
     <select name="stall"><option value=""><?= e(t('common.all')) ?></option><?php foreach ($stalls as $s): ?><option value="<?= (int)$s['id'] ?>" <?= $sel === (int)$s['id'] ? 'selected' : '' ?>><?= e($s['name']) ?></option><?php endforeach; ?></select></label>
   <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.apply')) ?></button><a class="btn btn-ghost" href="<?= e(url('cash/report.php')) ?>"><?= e(t('common.reset')) ?></a></div>
 </form>
+<?php if ($me['role'] === 'cash') render_cash_edit_days(cash_edit_days($pdo, ev())); ?>
 
 <div class="stats">
   <div class="stat stat-main"><span><?= e(t('cash.all_total')) ?></span><b><?= e(money($grand + $onlineGrand)) ?></b></div>
@@ -153,12 +154,12 @@ render_header(t('nav.cash_report'), 'cashrep');
 <section class="card">
   <h2><?= e($byStall[$sid] ?? $sid) ?> · <?= e(fmt_date(strtotime($date))) ?>
     <?php $isDone = !empty($days[$sid][$date]); $isGr = !empty($granted[$sid][$date]); $ec = (int)($dayRow[$sid][$date]['edit_count'] ?? 0);
-          if ($isDone): ?><span class="badge b-green">✔ <?= e(t('cash.day_done')) ?></span><?= $ec ? ' <span class="badge b-amber">' . e(t('cd.edited_n', ['n' => $ec])) . '</span>' : '' ?><?= $isGr ? ' <span class="badge b-blue">✏️ ' . e(t('cd.edit_allowed')) . '</span>' : '' ?><?php else: ?><span class="badge b-amber"><?= e(t('cash.day_not_submitted')) ?></span><?php endif; ?></h2>
+          if ($isDone): ?><span class="badge b-green">✔ <?= e(t('cash.day_done')) ?></span><?= $ec ? ' <span class="badge b-amber">' . e(t('cd.edited_n', ['n' => $ec])) . '</span>' : '' ?><?= $isGr ? ' <span class="badge b-blue">✏️ ' . e(t('cd.edit_allowed')) . '</span>' : '' ?><?php else: ?><span class="badge b-amber"><?= e(t('cash.day_not_submitted')) ?></span><?= $isGr ? ' <span class="badge b-blue">✏️ ' . e(t('cd.edit_allowed')) . '</span>' : '' ?><?php endif; ?></h2>
   <div class="unlock-row">
     <?php $post = fn(string $act, string $label, string $cls, string $conf = '') => print('<form method="post" class="inline" ' . ($conf !== '' ? 'onsubmit="return confirm(' . e(json_encode($conf, JSON_UNESCAPED_UNICODE)) . ')"' : '') . '>' . csrf_field() . '<input type="hidden" name="action" value="' . $act . '"><input type="hidden" name="stall" value="' . (int)$sid . '"><input type="hidden" name="date" value="' . e($date) . '"><button class="btn btn-sm ' . $cls . '">' . $label . '</button></form>');
     if ($me['role'] === 'cash' && !$isDone) $post('day_submit', '✔ ' . e(t('cash.day_submit')), 'btn-success', t('cash.confirm_day'));
-    if ($me['role'] === 'cash' && $isDone && $isGr && ($byStall[$sid] ?? null) !== null): $stt = $pdo->prepare('SELECT type FROM stalls WHERE id = ?'); $stt->execute([$sid]); if ($stt->fetchColumn() === 'food'): ?><a class="btn btn-sm btn-outline" href="<?= e(url('cash/rounds.php?stall=' . (int)$sid . '&date=' . $date)) ?>">✏️ <?= e(t('cd.edit_this_day')) ?></a><?php endif; endif;
-    if ($me['role'] === 'super_admin' && $isDone && !$isGr && cash_edit_ready()) $post('allow_edit', '✏️ ' . e(t('cd.allow_edit')), 'btn-outline', t('cd.confirm_allow'));
+    if ($me['role'] === 'cash' && $isGr && ($isDone || $date < business_date()) && ($byStall[$sid] ?? null) !== null): $stt = $pdo->prepare('SELECT type FROM stalls WHERE id = ?'); $stt->execute([$sid]); if ($stt->fetchColumn() === 'food'): ?><a class="btn btn-sm btn-outline" href="<?= e(url('cash/rounds.php?stall=' . (int)$sid . '&date=' . $date)) ?>">✏️ <?= e(t('cd.edit_this_day')) ?></a><?php endif; endif;
+    if ($me['role'] === 'super_admin' && ($isDone || $date < business_date()) && !$isGr && cash_edit_ready()) $post('allow_edit', '✏️ ' . e(t('cd.allow_edit')), 'btn-outline', t('cd.confirm_allow'));
     if ($me['role'] === 'super_admin' && $isGr) $post('cancel_edit', '✕ ' . e(t('cd.cancel_edit')), 'btn-ghost'); ?>
   </div>
   <?php if ($byRound): ?>

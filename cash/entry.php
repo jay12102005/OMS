@@ -16,7 +16,8 @@ $back = 'cash/round.php?stall=' . $sid . '&r=' . $n . $dq;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
     // Server-side rules: the round must be open right now, the day must not be submitted, and an entry can be submitted only once (no edit)
-    if (!$edit && round_state($date, $n) !== 'open') flash(t('cash.round_closed'), 'error');
+    if (cash_date_moved((string)($_POST['date'] ?? ''), $date)) flash(t('cd.err_moved'), 'error');
+    elseif (!$edit && round_state($date, $n) !== 'open') flash(t('cash.round_closed'), 'error');
     elseif (!$edit && cash_day_row($pdo, $sid, $date)) flash(t('cash.day_done'), 'error');
     else {
         $counts = []; $ok = true;

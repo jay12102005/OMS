@@ -14,12 +14,12 @@ $sid = (int)$stall['id'];
 $dq = $date !== business_date() || $editMode ? '&date=' . $date : '';
 $isFood = $stall['type'] === 'food';   // a book stall only has the Online Collection option
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'unlock') { unlock_handle($me); redirect('cash/rounds.php?stall=' . $sid); }
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'unlock') { unlock_handle($me); redirect('cash/rounds.php?stall=' . $sid . $dq); }
 if ($isFood && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'day') {
     csrf_verify();
-    $err = cash_day_submit($pdo, $sid, $date, (int)$me['id']);   // any day with data can be submitted, empty rounds / categories do not matter; once (again after an edit permission)
+    $err = cash_date_moved((string)($_POST['date'] ?? ''), $date) ? t('cd.err_moved') : cash_day_submit($pdo, $sid, $date, (int)$me['id']);   // any day with data can be submitted, empty rounds / categories do not matter; once (again after an edit permission)
     if ($err) flash($err, 'error'); else flash(t('cash.day_submitted'));
-    redirect('cash/rounds.php?stall=' . $sid);
+    redirect('cash/rounds.php?stall=' . $sid . ($err ? $dq : ''));
 }
 
 $en = cash_entries_for($pdo, $sid, $date);
@@ -31,6 +31,7 @@ render_header($stall['name'], 'cash');
 <div class="page-head"><h1 class="page-title"><?= e($stall['name']) ?></h1><a class="btn btn-ghost btn-sm" href="<?= e(url('cash/stalls.php?type=' . $stall['type'])) ?>">← <?= e(t('common.back')) ?></a></div>
 <p class="muted"><?= e(t('cash.business_day')) ?>: <b><?= e(fmt_date(strtotime($date))) ?></b></p>
 <?php if ($editMode): ?><div class="alert alert-success">✏️ <?= e(t('cd.edit_banner')) ?></div><?php endif; ?>
+<?php render_cash_edit_days(array_filter(cash_edit_days($pdo, ev(), $sid), fn($r) => !$editMode || $r['entry_date'] !== $date)); ?>
 <div class="tiles tiles-3">
 <?php foreach ($isFood ? cash_rounds() : [] as $n => $rd):
     $lock = $rd['lock']; $state = $editMode ? 'open' : round_state($date, $n); $cnt = count(array_intersect_key($en[$n] ?? [], array_flip($stCats))); $total = 0; foreach ($en[$n] ?? [] as $x) $total += (float)$x['total'];
@@ -54,7 +55,7 @@ render_header($stall['name'], 'cash');
 <section class="card">
   <h2><?= e(t('mc.stall_box')) ?> <span class="muted small">· <?= e(fmt_date(strtotime($date))) ?></span></h2>
   <div class="stats"><div class="stat"><span><?= e(t('pay.cash')) ?></span><b><?= e(money($sc['cash'])) ?></b></div><div class="stat"><span><?= e(t('pay.online')) ?></span><b><?= e(money($sc['online'])) ?></b></div></div>
-  <div class="unlock-row"><span class="muted small"><?= e(t('mc.edit_hint')) ?></span> <?php unlock_buttons($sid, $date, 'cash/rounds.php?stall=' . $sid); ?></div>
+  <div class="unlock-row"><span class="muted small"><?= e(t('mc.edit_hint')) ?></span> <?php unlock_buttons($sid, $date, 'cash/rounds.php?stall=' . $sid . $dq); ?></div>
 </section>
 <?php endif; ?>
 <?php if ($isFood): ?>
