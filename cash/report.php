@@ -79,7 +79,7 @@ if (($f = doc_requested()) !== '') {   // Word / PDF: the same parts, in the sam
     ['k' => 'statement', 'title' => t('cash.st_title'), 'stmt' => $stmt, 'note' => t('cash.st_note')]];
     if ($rows) {
         $nr = []; foreach ($notes as $sid => $nn) $nr[] = array_merge([$byStall[$sid] ?? (string)$sid], array_map(fn($n) => (int)($nn[$n] ?? 0), NOTES), [(float)($coins[$sid] ?? 0)]);
-        $blocks[] = ['title' => t('cash.notes_wise'), 'head' => array_merge([t('common.stall')], array_map(fn($n) => '₹' . $n, NOTES), [t('uc.coin')]), 'rows' => $nr, 'align' => array_merge(['L'], array_fill(0, count(NOTES) + 1, 'R'))];
+        $blocks[] = ['title' => t('cash.notes_wise'), 'head' => array_merge([t('common.stall')], array_map(fn($n) => cur_pre(cur_sym()) . $n, NOTES), [t('uc.coin')]), 'rows' => $nr, 'align' => array_merge(['L'], array_fill(0, count(NOTES) + 1, 'R'))];
     }
     if ($hasData) {
         $blocks[] = ['k' => 'h', 'text' => t('cash.details')];
@@ -100,7 +100,7 @@ if (($f = doc_requested()) !== '') {   // Word / PDF: the same parts, in the sam
                 $blocks[] = ['title' => $ttl, 'head' => [t('cash.online_total'), t('cat.category'), t('cash.online_added_at'), t('th.amount')], 'rows' => $or, 'align' => ['L', 'L', 'L', 'R']];
                 $ttl = '';
             }
-            $blocks[] = ['k' => 'text', 'b' => true, 'text' => ($ttl !== '' ? $ttl . ': ' : '') . t('cash.day_total') . ' (' . t('cash.all_total') . '): ' . money($dt + $onT)];
+            $blocks[] = ['k' => 'text', 'b' => true, 'text' => ($ttl !== '' ? $ttl . ': ' : '') . t('cash.day_total') . ' (' . t('cash.all_total') . '): ' . money($dt + $onT, (int)$sid)];
         }
     }
     doc_send($f, t('nav.cash_report'), ir_period($from, $to) . ($sel ? ' | ' . t('common.stall') . ': ' . ($byStall[$sel] ?? '') : ''), $blocks, 'cash-collection-report-' . ($from === $to ? $from : $from . '_to_' . $to) . ($sel ? '-stall' . $sel : ''));
@@ -138,9 +138,9 @@ render_header(t('nav.cash_report'), 'cashrep');
 <?php if ($rows): ?>
 <section class="card">
   <h2><?= e(t('cash.notes_wise')) ?></h2>
-  <table class="rtable"><thead><tr><th><?= e(t('common.stall')) ?></th><?php foreach (NOTES as $n): ?><th class="num">₹<?= $n ?></th><?php endforeach; ?><th class="num"><?= e(t('uc.coin')) ?></th></tr></thead><tbody>
+  <table class="rtable"><thead><tr><th><?= e(t('common.stall')) ?></th><?php foreach (NOTES as $n): ?><th class="num"><?= e(cur_pre(cur_sym())) . $n ?></th><?php endforeach; ?><th class="num"><?= e(t('uc.coin')) ?></th></tr></thead><tbody>
   <?php foreach ($notes as $sid => $nn): ?><tr><td data-label="<?= e(t('common.stall')) ?>"><b><?= e($byStall[$sid] ?? $sid) ?></b></td>
-    <?php foreach (NOTES as $n): ?><td data-label="₹<?= $n ?>" class="num"><?= (int)($nn[$n] ?? 0) ?></td><?php endforeach; ?><td data-label="<?= e(t('uc.coin')) ?>" class="num"><?= e(money($coins[$sid] ?? 0)) ?></td></tr><?php endforeach; ?>
+    <?php foreach (NOTES as $n): ?><td data-label="<?= e(cur_pre(cur_sym())) . $n ?>" class="num"><?= (int)($nn[$n] ?? 0) ?></td><?php endforeach; ?><td data-label="<?= e(t('uc.coin')) ?>" class="num"><?= e(money($coins[$sid] ?? 0, (int)$sid)) ?></td></tr><?php endforeach; ?>
   </tbody></table>
 </section>
 <?php endif; ?>
@@ -167,20 +167,20 @@ render_header(t('nav.cash_report'), 'cashrep');
     <?php foreach ($cols as $c): ?><th class="num"><?= e(cgrp_name((int)$sid, $c)) ?></th><?php endforeach; ?><th class="num"><?= e(t('common.total')) ?></th></tr></thead><tbody>
   <?php foreach ($rounds as $n => $_rd): ?>
     <tr><td data-label="<?= e(t('cash.round')) ?>"><b><?= e(round_label($n)) ?></b></td>
-      <?php foreach ($cols as $c): ?><td data-label="<?= e(cgrp_name((int)$sid, $c)) ?>" class="num"><?= isset($byRound[$n][$c]) ? e(money($byRound[$n][$c])) : '<span class="muted">—</span>' ?></td><?php endforeach; ?>
-      <td data-label="<?= e(t('common.total')) ?>" class="num"><b><?= e(money(array_sum($byRound[$n] ?? []))) ?></b></td></tr>
+      <?php foreach ($cols as $c): ?><td data-label="<?= e(cgrp_name((int)$sid, $c)) ?>" class="num"><?= isset($byRound[$n][$c]) ? e(money($byRound[$n][$c], (int)$sid)) : '<span class="muted">—</span>' ?></td><?php endforeach; ?>
+      <td data-label="<?= e(t('common.total')) ?>" class="num"><b><?= e(money(array_sum($byRound[$n] ?? []), (int)$sid)) ?></b></td></tr>
   <?php endforeach; ?>
-  </tbody><tfoot><tr class="grand-row"><td colspan="<?= count($cols) + 1 ?>"><b><?= e(t('cash.grand_total')) ?></b></td><td class="num"><b><?= e(money($dt)) ?></b></td></tr></tfoot></table>
+  </tbody><tfoot><tr class="grand-row"><td colspan="<?= count($cols) + 1 ?>"><b><?= e(t('cash.grand_total')) ?></b></td><td class="num"><b><?= e(money($dt, (int)$sid)) ?></b></td></tr></tfoot></table>
   <?php endif; ?>
   <?php if ($on): ?>
   <table class="rtable"><thead><tr><th><?= e(t('cash.online_total')) ?></th><th><?= e(t('cat.category')) ?></th><th><?= e(t('cash.online_added_at')) ?></th><th class="num"><?= e(t('th.amount')) ?></th></tr></thead><tbody>
     <?php foreach ($on as $n => $r): ?><tr><td data-label="#"><?= $n + 1 ?></td><td data-label="<?= e(t('cat.category')) ?>"><?= !empty($r['category']) && cat_valid($r['category']) ? e(cat_icon($r['category']) . ' ' . ($lab[$r['category']] ?? cat_name($r['category']))) : '<span class="muted">—</span>' ?></td><td data-label="<?= e(t('cash.online_added_at')) ?>"><?= e(fmt_dt(strtotime($r['submitted_at']))) ?></td><td data-label="<?= e(t('th.amount')) ?>" class="num"><?= e(money($r['amount'])) ?></td></tr><?php endforeach; ?>
-  </tbody><tfoot><tr class="grand-row"><td colspan="3"><b><?= e(t('cash.online_total_day')) ?></b></td><td class="num"><b><?= e(money($onT)) ?></b></td></tr></tfoot></table>
+  </tbody><tfoot><tr class="grand-row"><td colspan="3"><b><?= e(t('cash.online_total_day')) ?></b></td><td class="num"><b><?= e(money($onT, (int)$sid)) ?></b></td></tr></tfoot></table>
   <?php endif; ?>
   <?php if ($on): $byC = []; foreach ($on as $r) $byC[(string)($r['category'] ?? '')] = ($byC[(string)($r['category'] ?? '')] ?? 0) + (float)$r['amount']; if (count($byC) > 1 || key($byC) !== ''): ?>
-  <p class="muted small"><?php foreach ($byC as $c => $a2): ?><span class="badge b-blue"><?= e(t('pay.online')) ?> (<?= $c !== '' && cat_valid($c) ? e($lab[$c] ?? cat_name($c)) : '—' ?>) <?= e(money($a2)) ?></span> <?php endforeach; ?></p>
+  <p class="muted small"><?php foreach ($byC as $c => $a2): ?><span class="badge b-blue"><?= e(t('pay.online')) ?> (<?= $c !== '' && cat_valid($c) ? e($lab[$c] ?? cat_name($c)) : '—' ?>) <?= e(money($a2, (int)$sid)) ?></span> <?php endforeach; ?></p>
   <?php endif; endif; ?>
-  <p class="day-all"><b><?= e(t('cash.day_total')) ?> (<?= e(t('cash.all_total')) ?>): <?= e(money($dt + $onT)) ?></b></p>
+  <p class="day-all"><b><?= e(t('cash.day_total')) ?> (<?= e(t('cash.all_total')) ?>): <?= e(money($dt + $onT, (int)$sid)) ?></b></p>
 </section>
 <?php endforeach; endforeach; endif; ?>
 <?php render_footer(); ?>

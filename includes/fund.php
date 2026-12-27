@@ -90,21 +90,21 @@ function fund_cols_set(): string { return implode(', ', array_map(fn($d) => 'n' 
 function fund_cols_vals(array $c): array { return array_map(fn($d) => (int)($c[$d] ?? 0), FUND_DENOMS); }
 /** small chips: "₹500 × 2" ... ; '' when empty */
 function fund_chips(array $c): string {
-    $o = ''; foreach (FUND_DENOMS as $d) { $n = (int)($c[$d] ?? 0); if ($n > 0) $o .= '<span class="fn-chip">' . e(CURRENCY . $d) . ' × ' . $n . '</span>'; }
+    $o = ''; foreach (FUND_DENOMS as $d) { $n = (int)($c[$d] ?? 0); if ($n > 0) $o .= '<span class="fn-chip">' . e(cur_home() . $d) . ' × ' . $n . '</span>'; }
     return $o === '' ? '' : '<span class="fn-chips">' . $o . '</span>';
 }
 /** plain text version for Excel / PDF: "500x2, 100x3" */
 function fund_counts_text(array $c): string { $o = []; foreach (FUND_DENOMS as $d) { $n = (int)($c[$d] ?? 0); if ($n > 0) $o[] = $d . 'x' . $n; } return $o ? implode(', ', $o) : '-'; }
-function fund_note_label(int $d): string { return '<b>' . e(CURRENCY . ' ' . $d) . '</b> <span class="fn-x">×</span>'; }
+function fund_note_label(int $d): string { return '<b>' . e(cur_home() . ' ' . $d) . '</b> <span class="fn-x">×</span>'; }
 /** editable table: Note | Count | Amount (9 rows 500 ... 1) with a live total (assets/fund.js). $vals = [denom => count] */
 function fund_notes_inputs(string $name, array $vals = [], bool $total = true): string {
     $h = '<div class="fn-wrap" data-fn><table class="fn-tbl"><thead><tr><th>' . e(t('fund.h_note')) . '</th><th class="r">' . e(t('fund.h_count')) . '</th><th class="r">' . e(t('th.amount')) . '</th></tr></thead><tbody>';
     foreach (FUND_DENOMS as $d) {
         $v = (int)($vals[$d] ?? 0);
-        $h .= '<tr><td>' . fund_note_label($d) . '</td><td class="r"><input type="number" name="' . e($name) . '[' . $d . ']" min="0" max="999999" step="1" inputmode="numeric" data-d="' . $d . '" value="' . ($v > 0 ? $v : '') . '" placeholder="0" aria-label="' . e(CURRENCY . $d) . '"></td><td class="r fn-sub">' . e(CURRENCY) . '0.00</td></tr>';
+        $h .= '<tr><td>' . fund_note_label($d) . '</td><td class="r"><input type="number" name="' . e($name) . '[' . $d . ']" min="0" max="999999" step="1" inputmode="numeric" data-d="' . $d . '" value="' . ($v > 0 ? $v : '') . '" placeholder="0" aria-label="' . e(cur_home() . $d) . '"></td><td class="r fn-sub">' . e(cur_home()) . '0.00</td></tr>';
     }
     $h .= '</tbody>';
-    if ($total) $h .= '<tfoot><tr><td colspan="2"><b>' . e(t('common.total')) . '</b></td><td class="r"><b data-fn-total>' . e(CURRENCY) . '0.00</b></td></tr></tfoot>';
+    if ($total) $h .= '<tfoot><tr><td colspan="2"><b>' . e(t('common.total')) . '</b></td><td class="r"><b data-fn-total>' . e(cur_home()) . '0.00</b></td></tr></tfoot>';
     return $h . '</table></div>';
 }
 /** read-only table, same look. One set: Note | Count | Amount. Two sets ($heads = their titles): Note | A | B with the totals of both under them. */
@@ -137,4 +137,4 @@ function fund_short(array $bal, array $sub, array $add = []): ?array {
     foreach (FUND_DENOMS as $d) { $have = (int)$bal[$d] + (int)($add[$d] ?? 0); $need = (int)($sub[$d] ?? 0); if ($need > $have) return [$d, $have, $need]; }
     return null;
 }
-function fund_short_msg(array $s): string { return t('fund.err_balance', ['d' => CURRENCY . $s[0], 'have' => $s[1], 'need' => $s[2]]); }
+function fund_short_msg(array $s): string { return t('fund.err_balance', ['d' => cur_home() . $s[0], 'have' => $s[1], 'need' => $s[2]]); }

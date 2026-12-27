@@ -131,7 +131,7 @@ render_header(t('gbhet.menu'), 'gbhet');
   var f=document.getElementById('bhForm');if(!f)return;
   var s1=document.getElementById('bhStep1'),s2=document.getElementById('bhStep2'),err=document.getElementById('bhErr');
   var inp=f.querySelectorAll('.bh-q'),ph=document.getElementById('bhPhoto'),sub=document.getElementById('bhSubmit');
-  function cur(){return '<?= e(CURRENCY) ?>';}
+  function cur(){return '<?= e(cur_pre(cur_home())) ?>';}
   function fm(n){return cur()+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
   function calc(){var t=0;inp.forEach(function(i){var tr=i.closest('tr'),q=parseInt(i.value||'0',10)||0,v=q*parseFloat(tr.dataset.price);tr.querySelector('.bh-v').textContent=q>0?fm(v):'–';t+=v;});document.getElementById('bhTot1').textContent=fm(t);return t;}
   inp.forEach(function(i){i.addEventListener('input',calc);});

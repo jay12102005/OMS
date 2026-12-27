@@ -43,6 +43,26 @@ function mfg_est_ready(): bool { static $r = null; if ($r === null) { try { $r =
 function mfg_need_row(array $n, bool $done): array {
     $fin = isset($n['sent_qty']) && ($done || !empty($n['is_closed'])); return [$n['name'], $fin ? (float)$n['sent_qty'] + (float)($n['int_qty'] ?? 0) : (float)$n['qty'], $n['unit'], 'was' => $fin ? (float)$n['qty'] : null];
 }
+/** upgrade.sql section 103: mfg_order_items.note (what the Godown Admin typed for this item) and want_packets (Direct packaging: the count he typed = the loose quantity in the unit of the line, kg or pieces; null = not typed) */
+function mfg_note_ready(): bool { static $r = null; if ($r === null) { try { $r = mfg_ready() && schema_has("SHOW COLUMNS FROM mfg_order_items LIKE 'want_packets'") && schema_has("SHOW COLUMNS FROM mfg_order_items LIKE 'note'"); } catch (Throwable $e) { $r = false; } } return $r; }
+/** upgrade.sql section 105: mfg_order_items.out_qty = packets (pieces) of this item the Godown Admin took out of the godown stock to pack them again, out_weight = grams of one packet at that moment (Book: null) */
+function mfg_out_ready(): bool { static $r = null; if ($r === null) { try { $r = mfg_note_ready() && mfg_pack_item_ready() && schema_has("SHOW COLUMNS FROM mfg_order_items LIKE 'out_qty'") && schema_has("SHOW COLUMNS FROM mfg_order_items LIKE 'out_weight'"); } catch (Throwable $e) { $r = false; } } return $r; }
+/** the loose quantity a direct order starts with, in the unit of the line: pieces x weight in kg (Book: the pieces); 0 = nothing typed. want_packets = an order from before section 105 */
+function mfg_out_loose(array $l): float { $n = (int)($l['out_qty'] ?? 0); return $n > 0 ? ($l['unit'] === 'kg' ? max(0.001, round($n * (float)$l['out_weight'] / 1000, 3)) : (float)$n) : (float)($l['want_packets'] ?? 0); }
+/** a direct order was cancelled or rejected: its packets go back into the godown stock. Call it ONCE, in the transaction that changed the status. Gives back how many. */
+function mfg_out_back(PDO $pdo, int $order): int {
+    if (!mfg_out_ready()) return 0;
+    $q = $pdo->prepare('SELECT item_id, out_qty FROM mfg_order_items WHERE order_id = ? AND out_qty > 0 AND item_id IS NOT NULL'); $q->execute([$order]); $up = $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ?'); $n = 0;
+    foreach ($q->fetchAll() as $l) { $up->execute([(int)$l['out_qty'], (int)$l['item_id'], ev()]); if ($up->rowCount()) $n += (int)$l['out_qty']; }
+    return $n;
+}
+/** a posted note: one line, at most 300 letters; null = empty */
+function mfg_note_clean($v): ?string { $v = is_string($v) ? trim((string)preg_replace('/[\s\p{Cc}]+/u', ' ', mb_scrub($v, 'UTF-8'))) : ''; return $v === '' ? null : mb_substr($v, 0, 300); }
+/** count and note of an order line, as shown to everybody who sees the order; '' = none */
+function mfg_note_html(array $l): string {
+    $c = (float)($l['want_packets'] ?? 0); $n = trim((string)($l['note'] ?? '')); $x = (int)($l['out_qty'] ?? 0); if ($c <= 0 && !$x && $n === '') return '';
+    return '<div class="mf-nt">' . ($x ? '<span class="badge b-blue">' . e(t('dpk.qty')) . ': <b>' . number_format($x) . ($l['unit'] === 'kg' ? ' × ' . e(weight_fmt($l['out_weight'])) . ' = ' . e(weight_fmt($x * (float)$l['out_weight'])) : '') . '</b></span> ' : '') . ($c > 0 ? '<span class="badge b-blue">' . e(t('dpk.count')) . ': <b>' . e(mfg_q($c) . ' ' . bom_unit($l['unit'])) . '</b></span> ' : '') . ($n !== '' ? '<span class="mf-ntx">📝 <b>' . e(t('mfg.note')) . ':</b> ' . e($n) . '</span>' : '') . '</div>';
+}
 /** the sheet of ONE item of a manufacture order; gives back its Total in the unit of the item (no raw items = the ordered quantity) */
 function mfg_line_sheet(array $o, array $l): float {
     static $rec = null; if ($rec === null) $rec = mfg_recipes(db());
@@ -53,6 +73,7 @@ function mfg_line_sheet(array $o, array $l): float {
         if ($same) { $rows = array_map(fn($w) => [$w[0], $w[1] * $f, $w[2]], mfg_sheet_rows($r)); $est = $r['est'] === null ? null : $r['est'] * $f; }
     }
     bom_sheet($l['item_name'], $o['kind'] === 'direct' && $q <= 0 ? null : $q, $l['unit'], $rows, $est, '', abs((float)$l['req_qty'] - $q) > 0.0001 ? (float)$l['req_qty'] : null, null, $o['kind'] === 'direct' ? 'dpk.loose' : 'rcp.production');
+    echo mfg_note_html($l);
     $sum = 0.0; foreach ($rows as $w) if ($w[2] === $l['unit']) $sum += $w[1];
     return $sum > 0 ? round($sum, 4) : $q;
 }
@@ -60,7 +81,7 @@ function mfg_line_sheet(array $o, array $l): float {
 function mfg_sheets(array $o): void {
     echo '<div class="rcp-sheets">';
     if ($o['kind'] === 'separate') bom_sheet(t('mfg.separate'), null, 'kg', array_merge(...array_map(fn($l) => !empty($o['needs'][(int)$l['id']]) ? array_map(fn($n) => mfg_need_row($n, $o['dispatch_id'] !== null), $o['needs'][(int)$l['id']]) : [[$l['item_name'], (float)$l['qty'], $l['unit']]], $o['lines'])), null);
-    else foreach ($o['lines'] as $l) mfg_line_sheet($o, $l);
+    else foreach ($o['lines'] as $l) { echo '<div>'; mfg_line_sheet($o, $l); echo '</div>'; }
     echo '</div>';
 }
 /** posted quantities id => number: empty and 0 are left out; null = something that is not a number */
@@ -194,7 +215,7 @@ const MFG_TO_PACK = "o.status = 'accepted' AND o.packing_at IS NOT NULL AND NOT 
 /** the same for Direct packaging: orders of the Godown Admin for items without a recipe. waiting = the Packaging Admin has not accepted it yet, packing = accepted */
 const MFG_TO_PACK_D = "o.kind = 'direct' AND o.status IN ('waiting', 'packing') AND NOT EXISTS (SELECT 1 FROM mfg_packs p WHERE p.order_id = o.id)";
 /** items.id => [id, status] of the Direct packaging order that is not packed yet */
-function mfg_direct_open(PDO $pdo): array { $q = $pdo->prepare('SELECT l.item_id, o.id, o.status FROM mfg_orders o JOIN mfg_order_items l ON l.order_id = o.id WHERE o.event_id = ? AND ' . MFG_TO_PACK_D); $q->execute([ev()]); return $q->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC); }
+function mfg_direct_open(PDO $pdo): array { $q = $pdo->prepare('SELECT l.item_id, o.id, o.status' . (mfg_note_ready() ? ', l.want_packets, l.note' : '') . (mfg_out_ready() ? ', l.out_qty, l.out_weight, l.unit' : '') . ' FROM mfg_orders o JOIN mfg_order_items l ON l.order_id = o.id WHERE o.event_id = ? AND ' . MFG_TO_PACK_D); $q->execute([ev()]); return $q->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC); }
 function mfg_pack_count(bool $direct = false): int { $q = db()->prepare('SELECT COUNT(*) FROM mfg_orders o WHERE o.event_id = ? AND ' . ($direct ? MFG_TO_PACK_D : MFG_TO_PACK)); $q->execute([ev()]); return (int)$q->fetchColumn(); }
 /** SQL: a raw item line (n) that still has something to send */
 const MFG_OPEN_NEED = 'n.is_closed = 0 AND n.qty - COALESCE(n.sent_qty, 0) > 0.0004';
@@ -203,7 +224,7 @@ function mfg_cost_ready(): bool { static $r = null; if ($r === null) { try { $r 
 /** cost price of 1 final unit from the BOM item (4 decimals), null = none typed */
 function mfg_unit_cost(array $b): ?float { if ($b['cost_price'] === null) return null; $f = (string)($b['alt_unit'] ?? '') !== '' ? (float)$b['alt_factor'] : 1.0; return $f > 0 ? round((float)$b['cost_price'] / $f, 4) : null; }
 /** price text: 2 decimals, 4 only when it is smaller than a paisa step (for example the price of 1 gram) */
-function mfg_price(float $p): string { return abs($p - round($p, 2)) < 0.00005 ? money($p) : CURRENCY . rtrim(number_format($p, 4), '0'); }
+function mfg_price(float $p): string { return abs($p - round($p, 2)) < 0.00005 ? money($p) : cur_home() . rtrim(number_format($p, 4), '0'); }
 /** BOM items with their stock and reminder quantity; $low = only those whose stock is equal to or below the reminder (Arrival purchase) */
 function mfg_stock_rows(PDO $pdo, bool $low = false): array {
     $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ?' . ($low ? ' AND is_active = 1 AND remind_qty IS NOT NULL AND stock <= remind_qty' : ' AND (is_active = 1 OR stock <> 0)') . ' ORDER BY name'); $q->execute([ev()]);
@@ -248,7 +269,7 @@ function mfg_stock_form(array $rows, array $need, bool $remind): void { $cr = mf
     <td data-label="<?= e(t('rms.waiting')) ?>" class="num"><?= $nd > 0 ? '<span class="' . ($nd > (float)$r['stock'] + 0.0006 ? 'mf-low' : '') . '">' . e(mfg_q($nd) . ' ' . $u) . '</span>' : '<span class="muted">—</span>' ?></td>
     <td data-label="<?= e(t('rms.remind')) ?>" class="num"><?php if ($remind): ?><span class="mf-in"><input type="number" name="remind[<?= $id ?>]" data-nosum min="0" max="999999" step="0.001" inputmode="decimal" value="<?= $r['remind_qty'] === null ? '' : e(mfg_q($r['remind_qty'])) ?>" placeholder="—" aria-label="<?= e($r['name'] . ' - ' . t('rms.remind')) ?>"> <?= e($u) ?></span><?php else: ?><?= e(mfg_q($r['remind_qty']) . ' ' . $u) ?><?php endif; ?></td>
     <td data-label="<?= e(t($remind ? 'rms.add' : 'rms.arrived')) ?>" class="num"><span class="mf-in"><input type="number" name="add[<?= $id ?>]" min="-999999" max="999999" step="0.001" inputmode="<?= $remind ? 'text' : 'decimal' ?>" placeholder="0" aria-label="<?= e($r['name'] . ' - ' . t($remind ? 'rms.add' : 'rms.arrived')) ?>"> <?= e($u) ?></span></td>
-    <?php if ($cr): $uc = mfg_unit_cost($r); ?><td data-label="<?= e(t('msr.price')) ?>" class="num"><span class="mf-in"><?= e(CURRENCY) ?> <input type="number" name="cost[<?= $id ?>]" data-nosum min="0" max="9999999" step="0.0001" inputmode="decimal" value="<?= $uc === null ? '' : e(bom_num($uc, 4)) ?>" placeholder="—" aria-label="<?= e($r['name'] . ' - ' . t('msr.price')) ?>"> / <?= e($u) ?></span></td><?php endif; ?></tr>
+    <?php if ($cr): $uc = mfg_unit_cost($r); ?><td data-label="<?= e(t('msr.price')) ?>" class="num"><span class="mf-in"><?= e(cur_home()) ?> <input type="number" name="cost[<?= $id ?>]" data-nosum min="0" max="9999999" step="0.0001" inputmode="decimal" value="<?= $uc === null ? '' : e(bom_num($uc, 4)) ?>" placeholder="—" aria-label="<?= e($r['name'] . ' - ' . t('msr.price')) ?>"> / <?= e($u) ?></span></td><?php endif; ?></tr>
 <?php endforeach; ?></tbody></table>
 <p class="empty" id="mfN" hidden><?= e(t('rcp.none')) ?></p>
 <div class="mf-bar"><span id="mfSum" class="muted" aria-live="polite"></span><button class="btn btn-primary"><?= e(t('common.save')) ?></button></div></form>

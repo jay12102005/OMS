@@ -13,7 +13,6 @@ render_header(t('sales.title'), 'deliver');
   <div class="pills" role="tablist">
     <button class="pill active" data-filter="scan"><?= e(t('sales.tab_scan')) ?></button>
     <button class="pill" data-filter="open"><?= e(t('sales.pending')) ?></button>
-    <button class="pill" data-filter="items"><?= e(t('sales.by_item')) ?></button>
     <button class="pill" data-filter="all"><?= e(t('sales.all')) ?></button>
   </div>
 </div>
@@ -52,4 +51,4 @@ render_header(t('sales.title'), 'deliver');
     <p id="scanMsg" class="muted small center"></p>
   </div>
 </div>
-<?php render_footer(['sales.js'], ['api' => url('sales/api.php')], true); ?>
+<?php render_footer(['sales.js'], ['api' => url('sales/api.php'), 'kitchen' => kt_any()], true); ?>

@@ -61,7 +61,7 @@ render_header(cgrp_name($sid, $cat), 'cash');
       <tbody>
       <?php foreach (NOTES as $note): $v = $row ? (int)$row['n' . $note] : ''; ?>
         <tr>
-          <td data-label="<?= e(t('cash.note')) ?>"><b>₹ <?= $note ?></b> <span class="muted">×</span></td>
+          <td data-label="<?= e(t('cash.note')) ?>"><b><?= e(cur_sym()) ?> <?= $note ?></b> <span class="muted">×</span></td>
           <td data-label="<?= e(t('cash.count')) ?>" class="num"><?php if ($editable): ?><input class="note-in" type="number" name="n<?= $note ?>" data-note="<?= $note ?>" min="0" max="9999999" step="1" inputmode="numeric" placeholder="0" value="<?= $row && $v ? $v : '' ?>"><?php else: ?><b><?= $v ?></b><?php endif; ?></td>
           <td data-label="<?= e(t('th.amount')) ?>" class="num"><span data-line="<?= $note ?>"><?= $row ? e(money($v * $note)) : e(money(0)) ?></span></td>
         </tr>

@@ -114,7 +114,7 @@
   function change(id, delta) {
     const i = byId[id]; if (!i) return;
     let n = (cart[id] || 0) + delta;
-    if (delta > 0 && i.stopped) return toast(t('api.item_stopped', {name: i.name}), 'error');
+    if (delta > 0 && i.stopped) return toast(t(i.stopped === 2 ? 'api.no_price' : 'api.item_stopped', {name: i.name}), 'error');
     if (delta > 0 && n > i.stock) return toast(t('js.only_n', {name: i.name, n: i.stock}), 'error');
     n = Math.min(999, n);
     if (n <= 0) { delete cart[id]; delete pack[id]; } else cart[id] = n;
@@ -136,7 +136,7 @@
 
   // Card badges: "Stall stock" (the stall's real stock) and "Unsold" (ordered, not yet delivered). The colour follows what can still be ordered (stock - unsold).
   const stockTag = (s, stopped, total, unsold) => {
-    if (stopped) return `<span class="stock stock-out">${esc(t('js.stopped'))}</span>`;
+    if (stopped) return `<span class="stock stock-out">${esc(t(stopped === 2 ? 'js.no_price' : 'js.stopped'))}</span>`;
     const cls = s < 1 ? 'stock-out' : s <= LOW ? 'stock-low' : 'stock-ok';
     return `<span class="stock ${cls}">${esc(t('js.stall_stock', {n: total}))}</span><span class="stock stock-unsold">${esc(t('js.unsold', {n: unsold}))}</span>`;
   };
@@ -228,7 +228,7 @@
     h += outRows.join('');
     h += ids.filter(id => !(BOOK && totIn(id) > 0)).map(id => line(id)).join('');   // not inside any formed combo = a plain item (its own discount)
     if (BOOK) { fitCc(); const gv = COUPONS.filter(p => cc[p.id]).map(p => `${esc(p.name)} × ${cc[p.id]}`).join(', '); if (gv) h += `<div class="grp-note">🎟 ${gv}</div>`; }
-    if (BOOK) {   // the whole cart in full rupees, same rule as cart_round() on the server: 120.50 -> 121.00
+    if (BOOK && !(window.PAGE && window.PAGE.exact)) {   // the whole cart in full rupees, same rule as cart_round() on the server: 120.50 -> 121.00
       const full = Math.floor(r2(ta) + 0.5), d = r2(full - ta); ta = full;
       if (Math.abs(d) > 0.004) h += `<div class="cart-line"><div class="cl-name"><small>${esc(t('js.round_off'))}</small></div><div class="cl-total">${d > 0 ? '+' : '−'}${money(Math.abs(d))}</div></div>`;
     }
@@ -271,6 +271,7 @@
     save(); renderCart();
   });
   el.search.addEventListener('input', renderItems);
+  if ($('tableNo')) $('tableNo').addEventListener('input', e => { e.target.value = e.target.value.replace(/[^\d૦-૯०-९]/g, ''); e.target.classList.remove('bad'); });
 
   el.place.addEventListener('click', async () => {
     if (placing || !qb.flush()) return;
@@ -279,13 +280,15 @@
     if (!lines.length) return toast(t('js.cart_empty'), 'error');
     const payment = document.querySelector('input[name="payment"]:checked')?.value;
     if (!payment) return toast(t('js.pick_payment'), 'error');
+    const tb = $('tableNo'), table = tb ? tb.value.trim() : '';   // a stall with table numbers: no order without one
+    if (tb && !/^\d{1,4}$/.test(table.replace(/[૦-૯]/g, d => d.charCodeAt(0) - 0xAE6).replace(/[०-९]/g, d => d.charCodeAt(0) - 0x966))) { tb.classList.add('bad'); tb.focus(); return toast(t('js.kt_type_table'), 'error'); }
     placing = true; el.place.disabled = true; el.place.textContent = t('js.placing');
     lastOrder = null; el.print.disabled = true; el.placed.hidden = true;   // the coupon of the previous customer can not be printed for this one (My Orders prints it again)
     try {
-      const body = {payment, items: lines, combos, give: gv.build(), pack: Object.keys(pack).filter(k => cart[k])}, sig = JSON.stringify(body);
+      const body = {payment, items: lines, combos, give: gv.build(), pack: Object.keys(pack).filter(k => cart[k]), ...(tb ? {table} : {})}, sig = JSON.stringify(body);
       if (!lastTry || lastTry.sig !== sig) setTry({sig, rid: newRid(), pay: payment, cart: cartKey()});   // saved before it is sent: a refresh while it is on the way is safe too
       const r = await postSafe(API + '?action=place' + QS, {...body, rid: lastTry.rid});
-      setTry(null);
+      setTry(null); if (tb) tb.value = '';
       lastOrder = r.order; setCode(lastOrder.code);   // the same code as on the printed coupon
       cart = {}; pack = {}; cc = {}; gv.clear(); save();
       el.print.disabled = false;

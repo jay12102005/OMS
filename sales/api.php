@@ -13,14 +13,14 @@ try {
         $r = $pdo->prepare('SELECT (SELECT COALESCE(MAX(id), 0) FROM orders) a, (SELECT COALESCE(MAX(id), 0) FROM deliveries) b,
                                    (SELECT COUNT(*) FROM item_sellers WHERE seller_id = ?) c, (SELECT COALESCE(SUM(item_id), 0) FROM item_sellers WHERE seller_id = ?) d'
             . (menu_alloc_ready() ? ', (SELECT COUNT(*) FROM menu_item_sellers) e, (SELECT COALESCE(SUM(menu_id * 7919 + item_id * 13 + seller_id), 0) FROM menu_item_sellers) f' : ''));
-        $r->execute([$me['id'], $me['id']]);
-        json_out(['ok' => true, 'token' => implode('-', array_values($r->fetch()))]);
+        $r->execute([$me['id'], $me['id']]); $tok = implode('-', array_values($r->fetch()));
+        if (kt_any()) { $k = $pdo->prepare('SELECT SUM(kitchen_tick) FROM stalls WHERE event_id = ?'); $k->execute([ev()]); $tok .= '-k' . (int)$k->fetchColumn(); }   // the kitchen made something ready
+        json_out(['ok' => true, 'token' => $tok]);
     }
 
     // Orders list (loaded when the page opens, after an action, and when the ping token changes)
     if ($action === 'list') {
         $status = $_GET['status'] ?? 'open';
-        if ($status === 'items') json_out(['ok' => true, 'items' => seller_pending_items($pdo, (int)$me['id'])]);   // By item: only numbers
         $q = trim($_GET['q'] ?? '');
         // orders of ANY stall that contain items assigned to this seller
         $day = $status !== 'open' && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['day'] ?? '')) ? (string)$_GET['day'] : business_date();   // both lists show one business day: Pending = today, All orders = the picked day
@@ -30,16 +30,14 @@ try {
         else { $where .= ' AND o.created_at >= ?'; $params[] = today_start(); }   // Pending: only today's coupons (a new day starts new); an older one is found by its code or in All orders with its date
         if (serving_scan_only()) {   // only the counts, never the coupons: nothing can be delivered from a list
             $c = $pdo->prepare("SELECT COUNT(*) FROM orders o JOIN users u ON u.id = o.user_id WHERE $where"); $c->execute($params); $n = (int)$c->fetchColumn(); $out = ['ok' => true, 'orders' => [], 'total' => $n, 'count_only' => true];
-            if ($status === 'open') {   // the Pending page shows both counts of today
-                [$d1, $d2] = day_window($day); $c = $pdo->prepare('SELECT COUNT(*) FROM orders o WHERE ' . seller_day_scope_sql($pdo, (int)$me['id'], $day) . ' AND o.created_at >= ? AND o.created_at < ?'); $c->execute([$d1, $d2]); $out['all'] = (int)$c->fetchColumn();
-            }
+            if ($status === 'open') $out['pend'] = seller_pending_items($pdo, (int)$me['id']);   // the Pending page: how many of every item, not how many coupons
             json_out($out);
         }
         $limit = max(20, min(500, (int)($_GET['limit'] ?? 100)));
         $c = $pdo->prepare("SELECT COUNT(*) FROM orders o JOIN users u ON u.id = o.user_id WHERE $where"); $c->execute($params);
         $total = (int)$c->fetchColumn();
         $orders = fetch_orders($pdo, $where, $params, 'o.created_at DESC, o.id DESC', $limit, (int)$me['id']);   // newest order always on top
-        json_out(['ok' => true, 'orders' => $orders, 'total' => $total]);
+        json_out(['ok' => true, 'orders' => $orders, 'total' => $total] + ($status === 'open' ? ['pend' => seller_pending_items($pdo, (int)$me['id'])] : []));
     }
 
     // One order (for QR scan / manual search) — exact, case-sensitive match
@@ -90,13 +88,14 @@ try {
                 $pdo->beginTransaction();
                 if (suspect_on()) { $sq = $pdo->prepare('SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.id = ? AND ' . suspect_is_sql('o')); $sq->execute([$itemId]); if ($sq->fetchColumn()) throw new RuntimeException(t('susp.seller_blocked', ['t' => suspect_limit_label()])); }
                 // the item must be assigned to this seller (the order may come from any stall while Order interference is ON; from his own stall only when it is OFF)
-                $st = $pdo->prepare('SELECT oi.id, oi.order_id, oi.item_id, oi.item_name, oi.qty, oi.delivered_qty, oo.created_at FROM (SELECT ? AS sid) p JOIN order_items oi ON oi.id = ? JOIN orders oo ON oo.id = oi.order_id
+                $st = $pdo->prepare('SELECT oi.id, oi.order_id, oi.item_id, oi.item_name, oi.qty, oi.delivered_qty, oo.created_at, oo.stall_id' . (kt_ready() ? ', oo.kitchen' : '') . ' FROM (SELECT ? AS sid) p JOIN order_items oi ON oi.id = ? JOIN orders oo ON oo.id = oi.order_id
                                      WHERE ' . eff_seller_sql('oi.item_id', biz_day_sql('oo.created_at'), 'p.sid') . seller_stall_sql('oo.stall_id', 'p.sid') . ' FOR UPDATE');
                 $st->execute([$me['id'], $itemId]);
                 $row = $st->fetch();
                 if (!$row) throw new RuntimeException(t('api.item_nf'));
                 $pending = (int)$row['qty'] - (int)$row['delivered_qty'];
                 if ($pending < 1) throw new RuntimeException(t('api.already'));
+                if (kt_state($row) === 'prep') throw new RuntimeException(t('api.kt_prep'));   // the kitchen has not pressed "Order is ready" yet
                 if ($qty > $pending) throw new RuntimeException(t('api.only_pending', ['n' => $pending]));
 
                 // a coupon of an older day holds no stock: it may only take what today's coupons do not need

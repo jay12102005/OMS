@@ -9,6 +9,7 @@
   const dayIn = $('dayIn'), dayBar = $('dayBar'), todayStr = dayIn.value;
   let filter = 'scan', q = '', limit = 100, lastTotal = null, lastJson = null, openCode = null, scanner = null;
   let reqNo = 0, applied = 0, openNo = 0;  // answers can come back in another order than asked (slow network): an older answer never replaces a newer one
+  let readySet = null;   // coupons the kitchen made ready, as last seen
   let delivering = 0, settleUntil = 0, lastTouch = 0, shown = '';
   const rids = {};                         // delivery whose answer was lost: the next press is the SAME delivery
   const draft = {};                       // item_id -> quantity typed by the sales person
@@ -25,7 +26,7 @@
     const rows = o.items.map(it => {
       const dl = it.deliveries.map(d => `<div class="dlog">✔ ${d.qty} × <b>${esc(d.by)}</b><span class="dt"> · ${esc(d.at)}${viaTxt(d)}</span></div>`).join('');
       const val = Math.min(draft[it.id] ?? it.pending, it.pending);
-      const act = it.pending > 0
+      const act = it.pending > 0 && o.kitchen === 'prep' ? `<span class="badge b-amber">${esc(t('status.prep'))}</span>` : it.pending > 0
         ? `<div class="deliver">
              <div class="qty-step">
                <button type="button" data-step="-1" aria-label="${esc(t('sum.dec'))}" ${val <= 1 ? 'disabled' : ''}>−</button>
@@ -45,7 +46,7 @@
     return `<section class="card order-card" data-code="${esc(o.code)}">${bar ? `<div class="alert alert-error card-bar">${esc(bar)}</div>` : ''}
       <div class="order-card-head">
         <div><div class="oc-code mono big">${esc(o.code)}</div><div class="muted small">${esc(o.customer)} · ${esc(o.created_label)}</div></div>
-        <div class="oc-badges"><span class="badge ${o.payment === 'online' ? 'b-blue' : 'b-grey'}">${esc(t('pay.' + o.payment))}</span><span class="badge ${bc}">${bl}</span></div>
+        <div class="oc-badges">${o.table ? `<span class="kt-table">${esc(t('js.kt_table'))} <b>${esc(o.table)}</b></span>` : ''}${o.kitchen && o.status !== 'delivered' && o.status !== 'refunded' ? `<span class="badge ${o.kitchen === 'prep' ? 'b-amber' : 'b-green'}">${o.kitchen === 'prep' ? '👨‍🍳' : '✔'} ${esc(t('status.' + o.kitchen))}</span>` : ''}<span class="badge ${o.payment === 'online' ? 'b-blue' : 'b-grey'}">${esc(t('pay.' + o.payment))}</span><span class="badge ${bc}">${bl}</span></div>
       </div>
       <table class="otable"><thead><tr><th>${esc(t('th.item'))}</th><th class="num c-num"><span class="lg">${esc(t('th.ordered'))}</span><span class="sm">${esc(t('th.qty'))}</span></th><th class="num c-num"><span class="lg">${esc(t('th.delivered'))}</span><span class="sm">${esc(t('th.done'))}</span></th><th class="num c-num"><span class="lg">${esc(t('th.pending'))}</span><span class="sm">${esc(t('th.left'))}</span></th><th class="c-act">${esc(t('th.delivery'))}</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="order-card-foot"><span>${o.total_qty} ${esc(t('th.qty'))}${wtSep(o.total_weight)} · <b>${money(o.total_amount)}</b></span></div>
@@ -65,35 +66,31 @@
     settleUntil = Date.now() + 700; listEl.classList.add('settling');
     setTimeout(() => { if (Date.now() >= settleUntil - 5) listEl.classList.remove('settling'); }, 700);
   }
-  function renderList(orders, total) {
+  function renderList(orders, total, pend) {
     const codes = orders.map(o => o.code).join(), moved = shown !== '' && codes !== shown; shown = codes;
     const keep = moved && (scrollY > 0 || Date.now() - lastTouch < 10000)
       ? [...listEl.querySelectorAll('.order-card')].map(c => [c.dataset.code, c.getBoundingClientRect()]).filter(x => x[1].bottom > 0 && x[1].top < innerHeight) : [];
     const more = total > orders.length
       ? `<button class="btn btn-outline btn-block" data-more>${esc(t('sales.more', {n: orders.length, total}))}</button>` : '';
-    listEl.innerHTML = orders.length ? orders.map(o => card(o)).join('') + more
-      : `<p class="empty card">${esc(filter === 'open' ? t('sales.none_pending') : t('sales.none_found'))}</p>`;
+    listEl.innerHTML = (pend ? itemsHtml(pend) : '') + (orders.length ? orders.map(o => card(o)).join('') + more
+      : `<p class="empty card">${esc(filter === 'open' ? t('sales.none_pending') : t('sales.none_found'))}</p>`);
     for (const [code, box] of keep) { const c = [...listEl.querySelectorAll('.order-card')].find(x => x.dataset.code === code); if (c) { scrollBy({top: c.getBoundingClientRect().top - box.top, behavior: 'instant'}); break; } }
     if (moved) settle();
-    $('countInfo').textContent = total ? t(filter === 'open' ? 'sales.count_pending' : 'sales.count_total', {total}) + (total > orders.length ? t('sales.count_latest', {n: orders.length}) : '') : '';
+    $('countInfo').textContent = total && filter !== 'open' ? t('sales.count_total', {total}) + (total > orders.length ? t('sales.count_latest', {n: orders.length}) : '') : '';
   }
 
   // Settings > Other setting "deliver only by scan" ON: only the numbers, no coupons and no Delivery button
   function renderCounts(r) {
     const box = (k, n) => `<div class="stat"><span>${esc(t(k))}</span><b>${n}</b></div>`;
     shown = ''; $('countInfo').textContent = '';
-    listEl.innerHTML = `<div class="stats">${filter === 'open' ? box('sales.cnt_pending', r.total) + box('sales.cnt_all', r.all) : box('sales.cnt_all', r.total)}</div><p class="muted small">${esc(t('sales.scan_only_note'))}</p>`;
+    listEl.innerHTML = `${r.pend ? itemsHtml(r.pend) || `<p class="empty card">${esc(t('sales.none_pending'))}</p>` : `<div class="stats">${box('sales.cnt_all', r.total)}</div>`}<p class="muted small">${esc(t('sales.scan_only_note'))}</p>`;
   }
 
-  // By item: how many packets of every item are still to be given today, one block per category
-  function renderItems(cats) {
-    shown = ''; $('countInfo').textContent = '';
-    listEl.innerHTML = cats.length ? cats.map(c => `<section class="card order-card by-item"><h2>${esc(c.cat)}</h2>
-      <table class="otable"><thead><tr><th>${esc(t('th.item'))}</th><th class="num">${esc(t('th.pending'))}</th><th class="num">${esc(t('sales.coupons'))}</th></tr></thead>
-      <tbody>${c.items.map(i => `<tr><td class="c-item"><b>${esc(i.name)}</b>${i.code ? `<div class="muted small mono">${esc(i.code)}</div>` : ''}</td><td class="num"><b>${i.qty}</b></td><td class="num">${i.n}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td><b>${esc(t('common.total'))}</b></td><td class="num"><b>${c.qty}</b></td><td></td></tr></tfoot></table></section>`).join('')
-      : `<p class="empty card">${esc(t('sales.none_pending'))}</p>`;
-  }
+  // Pending page: how many of every item are still to be given today, one block per category
+  const itemsHtml = cats => cats.map(c => `<section class="card order-card by-item"><h2>${esc(c.cat)}</h2>
+      <table class="otable"><thead><tr><th>${esc(t('th.item'))}</th><th class="num">${esc(t('th.pending'))}</th></tr></thead>
+      <tbody>${c.items.map(i => `<tr><td class="c-item"><b>${esc(i.name)}</b>${i.code ? `<div class="muted small mono">${esc(i.code)}</div>` : ''}</td><td class="num"><b>${i.qty}</b></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td><b>${esc(t('common.total'))}</b></td><td class="num"><b>${c.qty}</b></td></tr></tfoot></table></section>`).join('');
 
   async function refresh() {
     if (filter === 'scan') return;
@@ -102,10 +99,13 @@
       const r = await get(`${API}?action=list&status=${filter}&q=${encodeURIComponent(q)}&limit=${limit}&day=${encodeURIComponent(dayIn.value || '')}`);
       if (no < applied || asked !== view()) return;
       applied = no;
-      const json = JSON.stringify([r.orders, r.total, r.count_only, r.all, r.items]);
+      const json = JSON.stringify([r.orders, r.total, r.count_only, r.pend]);
       if (filter === 'open' && !q && lastTotal !== null && r.total > lastTotal) toast(t('sales.new_orders', {n: r.total - lastTotal}), 'success');
       lastTotal = (filter === 'open' && !q) ? r.total : null;
-      if (json !== lastJson && !typing() && !delivering) { lastJson = json; if (r.items) renderItems(r.items); else if (r.count_only) renderCounts(r); else renderList(r.orders, r.total); }   // only when changed, and not while typing
+      const rd = new Set((r.orders || []).filter(o => o.kitchen === 'ready' && o.status !== 'delivered').map(o => o.code)), nw = readySet && filter === 'open' && !q ? [...rd].filter(c => !readySet.has(c)) : [];
+      if (nw.length) toast(t('sales.now_ready', {code: nw.join(', ')}), 'success');
+      readySet = filter === 'open' && !q ? rd : null;
+      if (json !== lastJson && !typing() && !delivering) { lastJson = json; if (r.count_only) renderCounts(r); else renderList(r.orders, r.total, r.pend); }   // only when changed, and not while typing
       updated.textContent = new Date().toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
       document.body.classList.remove('offline');
     } catch (e) { document.body.classList.add('offline'); updated.textContent = t('sales.offline'); }
@@ -200,9 +200,10 @@
 
   // ---- Order modal ----
   // The order is shown as a card on the Scan page; a problem (refunded / not found / already delivered) is a red bar on top of the card, never a popup
-  function showOrder(o, bar) { scanRes.innerHTML = card(o, bar && o.status === 'delivered' ? t('sales.bar_delivered') : ''); }
+  let openPrep = false;   // the card on the Scan page waits for the kitchen: it opens by itself when it is ready
+  function showOrder(o, bar) { openPrep = o.kitchen === 'prep'; scanRes.innerHTML = card(o, bar && o.status === 'delivered' ? t('sales.bar_delivered') : (openPrep ? t('sales.bar_prep') : '')); }
   async function openOrder(code, how) {
-    const no = ++openNo; openCode = null;
+    const no = ++openNo; openCode = null; openPrep = false;
     scanRes.innerHTML = `<section class="card order-card"><p class="empty">${esc(code)} · ${esc(t('js.loading'))}</p></section>`;   // the previous customer's card goes away at once
     try {
       const r = await get(`${API}?action=get&code=${encodeURIComponent(code)}`);
@@ -269,7 +270,7 @@
     if (document.hidden) return;
     try {
       const r = await get(`${API}?action=ping`);
-      if (r.token !== pingTok || Date.now() - lastFull > 60000) { pingTok = r.token; lastFull = Date.now(); await refresh(); }
+      if (r.token !== pingTok || Date.now() - lastFull > 60000) { pingTok = r.token; lastFull = Date.now(); if (openPrep && openCode) { const c = openCode, no = openNo, x = await get(`${API}?action=get&code=${encodeURIComponent(c)}`); if (no === openNo && openCode === c) { showOrder(x.order, true); if (!openPrep) toast(t('sales.now_ready', {code: c}), 'success'); } } await refresh(); }
     } catch (e) { /* network hiccup: try again next time */ }
-  }, 15000), Math.random() * 15000);
+  }, PAGE.kitchen ? 5000 : 15000), Math.random() * (PAGE.kitchen ? 3000 : 15000));   // with a kitchen the Serving waits for "ready": asked more often
 })();

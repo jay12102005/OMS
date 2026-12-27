@@ -17,7 +17,7 @@ if ($ready && isset($_GET['photo'])) bhet_send_photo((int)$_GET['photo'], $sid);
 $cats = stall_cats($sid);   // every category (an OFF category can also have a menu, without Serving)
 $data = []; $byId = [];
 foreach ($cats as $c) {
-    $q = $pdo->prepare((cat_is_barcode($c, $sid) || !cat_is_on($c, $sid)) ? stall_barcode_items_sql('', $c) : stall_sale_items_sql(SALE_ITEMS_ORDER, $c)); $q->execute([$sid]);
+    $q = $pdo->prepare((cat_is_barcode($c, $sid) || !cat_is_on($c, $sid) || dn_on($sid)) ? stall_barcode_items_sql('', $c) : stall_sale_items_sql(SALE_ITEMS_ORDER, $c)); $q->execute([$sid]);
     $rows = $q->fetchAll();
     if (!$rows) continue;
     $data[$c] = $rows; foreach ($rows as $r) $byId[(int)$r['id']] = $r;
@@ -138,7 +138,7 @@ render_stall_bar($me, $stall, 'bhet');
   var f=document.getElementById('bhForm');if(!f)return;
   var s1=document.getElementById('bhStep1'),s2=document.getElementById('bhStep2'),err=document.getElementById('bhErr');
   var inp=f.querySelectorAll('.bh-q'),ph=document.getElementById('bhPhoto'),sub=document.getElementById('bhSubmit');
-  function cur(){return '<?= e(CURRENCY) ?>';}
+  function cur(){return '<?= e(cur_pre(cur_sym())) ?>';}
   function fm(n){return cur()+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
   function calc(){var t=0;inp.forEach(function(i){var tr=i.closest('tr'),q=parseInt(i.value||'0',10)||0,v=q*parseFloat(tr.dataset.price);tr.querySelector('.bh-v').textContent=q>0?fm(v):'–';t+=v;});document.getElementById('bhTot1').textContent=fm(t);return t;}
   inp.forEach(function(i){i.addEventListener('input',calc);});

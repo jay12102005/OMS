@@ -28,6 +28,7 @@
     var b = l.querySelector('.pk-t tbody'), f = parseFloat(l.dataset.f), u = ' ' + l.dataset.unit, lo = l.querySelector('.pk-loose'), fx = function (n) { return lo && f === 1 ? num(n) : n.toFixed(3); };   // Direct packaging: the loose quantity is typed, the difference is counted from it
     function draw() {
       var all = 0, any = false, qty = lo ? parseFloat(lo.value) || 0 : parseFloat(l.dataset.qty); b.querySelectorAll('tr').forEach(function (r) { var i = r.querySelectorAll('input'), x = (parseFloat(i[0].value) || 0) * (parseFloat(i[1].value) || 0) / f; all += x; var s = r.querySelector('select'), on = i[0].value !== '' || i[1].value !== '' || s.value !== ''; i[0].required = i[1].required = s.required = on; any = any || on; r.querySelector('.pk-sum').textContent = fx(x) + u; });
+      var lg = l.querySelector('.pk-lg'); if (lg) lg.textContent = qty > 0 ? '= ' + num(qty * 1000) + ' g' : '';
       var d = Math.round((all - qty) * 1000) / 1000, c = l.querySelector('.pk-diff');
       l.querySelector('.pk-all').textContent = fx(all) + u; if (lo) { lo.required = any; if (!(qty > 0)) { c.textContent = '—'; c.className = 'pk-diff'; return; } }
       c.textContent = (d > 0 ? '+' : d < 0 ? '−' : '') + fx(Math.abs(d)) + u.replace(' ', '\u00a0') + (qty > 0 ? ' (' + (d > 0 ? '+' : d < 0 ? '−' : '') + num(Math.round(Math.abs(d) / qty * 10000) / 100) + '%)' : ''); c.className = 'pk-diff ' + (d > 0 ? 'mf-plus' : d < 0 ? 'mf-low' : '');
@@ -46,5 +47,19 @@
   t.addEventListener('input', sum); t.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
   f.addEventListener('submit', function () { s.value = ''; if (c) c.value = ''; filter(); });   // a wrong number in a hidden row must be visible to be corrected
   var pb = f.querySelector('.btn-primary'); if (pb) pb.addEventListener('click', function () { if (!f.checkValidity()) { s.value = ''; if (c) c.value = ''; filter(); } });
+  /* Count and note. Direct packaging sends ONE item: what was typed for the other items stays in this tab until it is ordered, and only the pressed row is posted */
+  var key = f.dataset.keep ? 'oms_' + f.dataset.keep : '', box = [].slice.call(t.querySelectorAll('.mf-cnt,.mf-note')), hit = null;
+  var wtx = function (g) { return g >= 1000 ? num(g / 1000) + ' kg' : num(g) + ' g'; }, conv = function () { t.querySelectorAll('.mf-cnt').forEach(function (i) { var g = (parseInt(i.value, 10) || 0) * parseFloat(i.dataset.w || 0), b = i.parentNode.querySelector('.mf-cv b'); if (b) b.textContent = g > 0 ? ' · = ' + wtx(g) : ''; }); };   // pieces x weight
+  if (key && box.length) {
+    var old = {}; try { old = JSON.parse(sessionStorage.getItem(key)) || {}; } catch (e) { old = {}; }
+    box.forEach(function (i) { if (old[i.name] && !i.value) i.value = old[i.name]; });
+    var keep = function () { var o = {}; box.forEach(function (i) { if (i.value !== '') o[i.name] = i.value; }); try { sessionStorage.setItem(key, JSON.stringify(o)); } catch (e) { } };
+    keep(); conv(); t.addEventListener('input', function () { keep(); conv(); }); t.addEventListener('click', function (e) { var b = e.target.closest('button[name=item]'); if (b) { hit = b.closest('tr'); box.forEach(function (i) { i.disabled = i.closest('tr') !== hit; }); setTimeout(function () { if (!f.checkValidity()) box.forEach(function (i) { i.disabled = false; }); }, 0); } });
+  } else {
+    var need = function (i) { var q = i.closest('tr').querySelector('input[type=number]'); q.required = i.value.trim() !== ''; q.min = q.required ? '0.001' : '0'; };   // a note without a quantity would be lost
+    box.forEach(function (i) { need(i); i.addEventListener('input', function () { need(i); }); });
+    f.addEventListener('submit', function () { box.forEach(function (i) { i.disabled = i.value.trim() === ''; }); });
+  }
+  window.addEventListener('pageshow', function () { box.forEach(function (i) { i.disabled = false; }); });
   filter(); sum();
 })();

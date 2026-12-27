@@ -28,9 +28,9 @@ function fa_items(PDO $pdo, int $sid, string $today): array {
     $q = $pdo->query("SELECT DISTINCT i.id, i.name, " . item_code_sel() . "i.category, i.warehouse_stock, i.carry_forward, COALESCE(si.stock, 0) AS stall_stock
         FROM items i JOIN users u ON u.role = 'seller' AND u.is_active = 1 AND u.stall_id = " . (int)$sid . " AND u.category = i.category
         LEFT JOIN stall_items si ON si.item_id = i.id AND si.stall_id = " . (int)$sid . "
-        WHERE i.event_id = " . ev() . " AND i.stock_only = 0 AND i.is_active = 1 AND i.category IN ($in) AND " . off_not_sql('i.category') . " AND " . eff_seller_sql('i.id', $pdo->quote($today), 'u.id') . " AND " . fa_in_menu($today) . " ORDER BY i.name");
+        WHERE i.event_id = " . ev() . " AND i.stock_only = 0 AND i.is_active = 1 AND i.category IN ($in) AND " . (dn_on($sid) ? '0 = 1' : off_not_sql('i.category')) . " AND " . eff_seller_sql('i.id', $pdo->quote($today), 'u.id') . " AND " . fa_in_menu($today) . " ORDER BY i.name");
     $items = $q->fetchAll();
-    $off = array_values(array_intersect($cats, sellerless_cats()));   // categories that are OFF have no sellers / menu: all their items
+    $off = dn_on($sid) ? $cats : array_values(array_intersect($cats, sellerless_cats()));   // a stall with an Order person needs no Serving in any category;   // categories that are OFF have no sellers / menu: all their items
     if ($off) {
         $o = $pdo->query("SELECT i.id, i.name, " . item_code_sel() . "i.category, i.warehouse_stock, i.carry_forward, COALESCE(si.stock, 0) AS stall_stock FROM items i LEFT JOIN stall_items si ON si.item_id = i.id AND si.stall_id = " . (int)$sid . "
             WHERE i.event_id = " . ev() . " AND i.stock_only = 0 AND i.is_active = 1 AND i.category IN ('" . implode("','", $off) . "')

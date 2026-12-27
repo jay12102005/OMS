@@ -30,10 +30,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // the categories of this stall that have a menu / sellers (ON); every category is shown with its own table
 $cats = stall_cats($sid);   // every category (an OFF category can also have a menu, without Serving)
-$data = [];   // cat => rows
+$data = []; $dnOn = dn_on($sid);   // cat => rows
 foreach ($cats as $c) {
-    $isBc = cat_is_barcode($c, $sid) || !cat_is_on($c, $sid);   // no Serving / counters: barcode and OFF categories
-    $q = $pdo->prepare($isBc ? stall_barcode_items_sql('', $c) : stall_sale_items_sql(SALE_ITEMS_ORDER, $c, true));   // true = with the "unsold" count, the same figure as on the Coupon Cashier page (stock = stall_stock then)
+    $isBc = cat_is_barcode($c, $sid) || !cat_is_on($c, $sid) || $dnOn;   // no Serving / counters: barcode and OFF categories, and a stall with an Order person
+    $q = $pdo->prepare($isBc ? ($dnOn ? dn_items_sql('', $c) : stall_barcode_items_sql('', $c)) : stall_sale_items_sql(SALE_ITEMS_ORDER, $c, true));   // true = with the "unsold" count, the same figure as on the Coupon Cashier page (stock = stall_stock then)
     $q->execute([$sid]);
     $rows = $q->fetchAll();
     if (!$rows) continue;
@@ -67,7 +67,7 @@ render_stall_bar($me, $stall, 'menu');
     <?php foreach ($d['rows'] as $r): $iid = (int)$r['id']; $stopped = (int)$r['stopped'] === 1; $ss = $d['sell'][$iid] ?? []; ?>
       <tr class="<?= $stopped ? 'sm-off' : '' ?>">
         <td><b><?= e($r['name']) ?></b><?= $stopped ? ' <span class="badge b-red">' . e(t('js.stopped')) . '</span>' : '' ?></td>
-        <td class="num">₹<?= e(rtrim(rtrim(number_format((float)$r['price'], 2, '.', ''), '0'), '.')) ?></td>
+        <td class="num"><?= (float)$r['price'] > 0 || !ctry_ready() ? e(cur_pre(cur_sym()) . rtrim(rtrim(number_format((float)$r['price'], 2, '.', ''), '0'), '.')) : '<span class="badge b-amber">' . e(t('cp.not_set')) . '</span>' ?></td>
         <td><?php if ($ss): ?><span class="sm-lns"><?php foreach ($ss as $x): ?><span class="sm-ln"><?= e($x[0]) ?></span><?php endforeach; ?></span><?php else: ?><span class="muted">–</span><?php endif; ?></td>
         <td><?php if ($ss): ?><span class="sm-lns"><?php foreach ($ss as $x): ?><span class="sm-ln"><?= $x[1] === null ? '<span class="muted">–</span>' : (int)$x[1] ?></span><?php endforeach; ?></span><?php else: ?><span class="muted">–</span><?php endif; ?></td>
         <td class="num"><?= number_format((int)($r['stall_stock'] ?? $r['stock'])) ?></td>

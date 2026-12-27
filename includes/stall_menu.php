@@ -19,6 +19,7 @@ function smk_day_blocked(string $cat, string $date, int $msid, bool $noSell, arr
     if (!menu_stall_ready()) return null;
     $pdo = db(); $p = ['date' => date('d-m-Y', strtotime($date))];
     if ($msid > 0) {
+        if (dn_on($msid)) return null;   // a stall with an Order person has no Serving, so the Super Admin's menu never picks it: its own menu is used when it makes one
         if ($noSell) { $q = $pdo->prepare('SELECT 1 FROM menus WHERE event_id = ? AND category = ? AND menu_date = ? AND stall_id = 0 LIMIT 1'); $q->execute([ev(), $cat, $date]); }
         else { $q = $pdo->prepare('SELECT 1 FROM menus m JOIN menu_item_sellers s ON s.menu_id = m.id JOIN users u ON u.id = s.seller_id AND u.stall_id = ? WHERE m.event_id = ? AND m.category = ? AND m.menu_date = ? AND m.stall_id = 0 LIMIT 1'); $q->execute([$msid, ev(), $cat, $date]); }
         return $q->fetchColumn() ? ['smk.err_super', $p] : null;

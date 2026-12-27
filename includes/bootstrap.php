@@ -8,6 +8,9 @@ require_once __DIR__ . '/gdr.php';
 require_once __DIR__ . '/pwreset.php';
 require_once __DIR__ . '/suspect.php';
 require_once __DIR__ . '/events.php';
+require_once __DIR__ . '/country.php';
+require_once __DIR__ . '/kitchen.php';
+require_once __DIR__ . '/dine.php';
 date_default_timezone_set(APP_TZ);
 if (PHP_SAPI !== 'cli') {
     if (!sec_local()) { ini_set('display_errors', '0'); ini_set('display_startup_errors', '0'); ini_set('log_errors', '1'); }   // errors are never shown to visitors on the live site (they stay in the server log)
@@ -95,7 +98,7 @@ function current_user(): ?array {
 // Roles: super_admin, stall_admin, user (order taker), seller, cash (cash collection), stock (stock manager), fund (fund creator)
 function home_for(string $role): string {
     return ['super_admin' => 'super/index.php', 'stall_admin' => 'stall/stock.php', 'user' => 'user/index.php', 'seller' => 'sales/index.php',
-            'cash' => 'cash/index.php', 'stock' => 'stock/index.php', 'fund' => 'fund/index.php', 'auditor' => 'auditor/index.php', 'tech' => 'tech/index.php', 'maker' => 'maker/index.php', 'mgodown' => 'mgodown/index.php', 'packer' => 'packing/index.php', 'main' => 'main/index.php'][$role] ?? 'login.php';
+            'cash' => 'cash/index.php', 'stock' => 'stock/index.php', 'fund' => 'fund/index.php', 'auditor' => 'auditor/index.php', 'tech' => 'tech/index.php', 'maker' => 'maker/index.php', 'mgodown' => 'mgodown/index.php', 'packer' => 'packing/index.php', 'kitchen' => 'kitchen/index.php', 'waiter' => 'waiter/index.php', 'main' => 'main/index.php'][$role] ?? 'login.php';
 }
 
 /** Sends the page / data compressed (about 5-20 times smaller on a phone network). Does nothing when the server already compresses or the browser can not read it. */
@@ -184,7 +187,7 @@ function menu_ctx_stall(?int $set = null): int {
     if ($set !== null) { $o = $set; return $set; }
     if ($o !== null) return $o;
     $u = function_exists('current_user') ? current_user() : null;
-    return ($u && in_array($u['role'] ?? '', ['user', 'seller', 'stall_admin'], true)) ? (int)($u['stall_id'] ?? 0) : 0;
+    return ($u && in_array($u['role'] ?? '', ['user', 'seller', 'stall_admin', 'waiter'], true)) ? (int)($u['stall_id'] ?? 0) : 0;
 }
 function stall_ctx(array $me, bool $foodOnly = false): array {
     $pdo = db();
@@ -201,7 +204,8 @@ function stall_ctx(array $me, bool $foodOnly = false): array {
         if ($stall) $_SESSION['sel_stall'] = (int)$stall['id'];
     }
     if (!$stall) { if ($me['role'] === 'super_admin') redirect(page_can('stalls') ? 'super/stalls.php' : 'main/index.php'); redirect('login.php'); }
-    menu_ctx_stall((int)$stall['id']);
+    menu_ctx_stall((int)$stall['id']); $GLOBALS['CUR_SID'] = (int)$stall['id'];
+    stall_rows_ensure((int)$stall['id']);
     if ($foodOnly && $stall['type'] !== 'food') redirect(!page_can('stock') ? 'main/index.php' : 'stall/stock.php' . ($me['role'] === 'super_admin' ? '?stall=' . (int)$stall['id'] : ''));
     return $stall;
 }
@@ -229,7 +233,8 @@ function take_flash(): array { $f = $_SESSION['flash'] ?? []; unset($_SESSION['f
 
 // ---- Formatting ----
 function trim_num(string $s): string { return strpos($s, '.') === false ? $s : rtrim(rtrim($s, '0'), '.'); }
-function money($n): string { return CURRENCY . number_format((float)$n, 2); }
+/** amount with the currency of the open page (a stall works with the currency of its country); $sid = the stall the amount belongs to, on pages that show several stalls */
+function money($n, int $sid = 0): string { return cur_pre(cur_sym($sid)) . number_format((float)$n, 2); }
 /** the Book section (Satsang Sahitya Store) does not use item weight anywhere */
 /** the label of a stall type: in the Book section (Satsang Sahitya Store) every stall is a Book Stall (its DB type is 'food') */
 function stall_type_t(string $type): string { return t((function_exists('section_ready') && section_ready() && function_exists('is_book') && is_book() && $type === 'food') ? 'stall.type_book' : 'stall.type_' . $type); }

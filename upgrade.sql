@@ -1149,3 +1149,101 @@ ALTER TABLE mfg_packs ADD COLUMN IF NOT EXISTS item_id INT UNSIGNED NULL DEFAULT
 
 -- 98. PACKAGING shows the stock updates of the Super Admin: mfg_packs.adj = how much of the packets came from changing the godown stock on the Items page (packets = packed + adj). It never changes the stock.
 ALTER TABLE mfg_packs ADD COLUMN IF NOT EXISTS adj INT NOT NULL DEFAULT 0 AFTER packets, ADD INDEX IF NOT EXISTS k_mfgpk_item (item_id);
+
+
+-- 99. COUNTRIES + SALE PRICE PER COUNTRY (Settings > Countries & sale price): countries = name + currency of the main event (Food + Book share them); the first one (is_default = 1, made by itself) uses items.price as always.
+--     stalls.country_id = country of the stall (NULL = the first country), chosen in the form of its Stall Admin. item_prices = price and packing charge of an item in every other country (no row = not decided, it can not be sold there).
+CREATE TABLE IF NOT EXISTS countries (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id INT UNSIGNED NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  currency VARCHAR(8) NOT NULL,
+  is_default TINYINT(1) NOT NULL DEFAULT 0,
+  UNIQUE KEY u_country (event_id, name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS item_prices (
+  item_id INT UNSIGNED NOT NULL,
+  country_id INT UNSIGNED NOT NULL,
+  price DECIMAL(10,2) NOT NULL DEFAULT 0,
+  pack_charge DECIMAL(10,2) NOT NULL DEFAULT 0,
+  PRIMARY KEY (item_id, country_id),
+  KEY k_ip_country (country_id),
+  CONSTRAINT fk_ip_item FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE,
+  CONSTRAINT fk_ip_country FOREIGN KEY (country_id) REFERENCES countries (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+ALTER TABLE stalls ADD COLUMN IF NOT EXISTS country_id INT UNSIGNED NULL DEFAULT NULL;
+
+-- 100. KITCHEN PERSON + TABLE NUMBER: new role kitchen. stalls.kitchen_on = Kitchen person Yes in the Stall Admin form; a new coupon then goes to the kitchen first (orders.kitchen 1 = in preparation, 2 = ready) and the Serving can deliver it when it is ready.
+--      stalls.table_on (Settings page of the stall admin) = the Coupon Cashier types a table number (orders.table_no). kprint = the kitchen slip was printed automatically. kitchen_tick = change counter for the Serving pages.
+ALTER TABLE users MODIFY role ENUM('super_admin','stall_admin','user','seller','cash','stock','fund','auditor','tech','maker','mgodown','packer','kitchen') NOT NULL DEFAULT 'user';
+ALTER TABLE stalls ADD COLUMN IF NOT EXISTS kitchen_on TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS table_on TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS kitchen_tick INT UNSIGNED NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS kitchen TINYINT NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS ready_at DATETIME NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS ready_by INT UNSIGNED NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS kprint TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS table_no VARCHAR(4) NULL DEFAULT NULL, ADD INDEX IF NOT EXISTS k_ord_kitchen (stall_id, kitchen, created_at);
+
+-- 101. ORDER PERSON (tables): new role waiter = Order person. stalls.order_on = Order person Yes in the Stall Admin form (only with Kitchen person Yes). He adds items to a table (dine_bills = one bill of a table, dine_rounds = one press of Add = one kitchen ticket, dine_lines = its items, spice 1 low 2 medium 3 high);
+--      Complete sends the bill to the Coupon Cashier; when it is paid a normal order is made (orders.bill_id). dine_bills.status: 1 open, 2 waits for payment, 3 paid, 4 cancelled. dine_rounds.state: 1 in preparation, 2 ready.
+ALTER TABLE users MODIFY role ENUM('super_admin','stall_admin','user','seller','cash','stock','fund','auditor','tech','maker','mgodown','packer','kitchen','waiter') NOT NULL DEFAULT 'user';
+ALTER TABLE stalls ADD COLUMN IF NOT EXISTS order_on TINYINT(1) NOT NULL DEFAULT 0;
+ALTER TABLE orders MODIFY table_no VARCHAR(20) NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS bill_id INT UNSIGNED NULL DEFAULT NULL;
+CREATE TABLE IF NOT EXISTS dine_tables (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  stall_id INT UNSIGNED NOT NULL,
+  name VARCHAR(20) NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_by INT UNSIGNED NULL DEFAULT NULL,
+  UNIQUE KEY u_dine_table (stall_id, name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS dine_bills (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  stall_id INT UNSIGNED NOT NULL,
+  table_id INT UNSIGNED NOT NULL,
+  table_name VARCHAR(20) NOT NULL,
+  status TINYINT NOT NULL DEFAULT 1,
+  opened_by INT UNSIGNED NOT NULL,
+  opened_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  completed_at DATETIME NULL DEFAULT NULL,
+  paid_by INT UNSIGNED NULL DEFAULT NULL,
+  paid_at DATETIME NULL DEFAULT NULL,
+  order_id INT UNSIGNED NULL DEFAULT NULL,
+  KEY k_db_stall (stall_id, status),
+  KEY k_db_table (table_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS dine_rounds (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  bill_id INT UNSIGNED NOT NULL,
+  stall_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  rid VARCHAR(64) NOT NULL,
+  state TINYINT NOT NULL DEFAULT 1,
+  kprint TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ready_at DATETIME NULL DEFAULT NULL,
+  ready_by INT UNSIGNED NULL DEFAULT NULL,
+  UNIQUE KEY u_dr_rid (user_id, rid),
+  KEY k_dr_stall (stall_id, state, created_at),
+  KEY k_dr_bill (bill_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS dine_lines (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  bill_id INT UNSIGNED NOT NULL,
+  round_id INT UNSIGNED NOT NULL,
+  item_id INT UNSIGNED NOT NULL,
+  item_name VARCHAR(255) NOT NULL,
+  category VARCHAR(50) NOT NULL,
+  price DECIMAL(10,2) NOT NULL,
+  weight DECIMAL(10,2) NOT NULL DEFAULT 0,
+  qty INT UNSIGNED NOT NULL,
+  spice TINYINT NULL DEFAULT NULL,
+  KEY k_dl_bill (bill_id),
+  KEY k_dl_round (round_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- 102. KITCHEN REJECTS an item of a table: dine_lines.rejected_at / rejected_by. A rejected item is not in the bill and its stock comes back; the Order person sees it as rejected.
+ALTER TABLE dine_lines ADD COLUMN IF NOT EXISTS rejected_at DATETIME NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS rejected_by INT UNSIGNED NULL DEFAULT NULL;
+
+-- 103. COUNT + NOTE of the Godown Admin: mfg_order_items.want_packets (Direct packaging: how many packets he wants, NULL = not typed) and note (Direct packaging + Manufacture order), shown to the Packaging Admin with the order.
+ALTER TABLE mfg_order_items ADD COLUMN IF NOT EXISTS want_packets INT UNSIGNED NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS note VARCHAR(300) NULL DEFAULT NULL;
+
+-- 104. (not needed any more, section 105 replaced it)
+
+-- 105. DIRECT PACKAGING takes packets out of the godown stock to pack them again: mfg_order_items.out_qty = pieces taken, out_weight = grams of one piece at that moment. Loose = out_qty x out_weight in kg. Cancel / Reject bring the pieces back.
+ALTER TABLE mfg_order_items ADD COLUMN IF NOT EXISTS out_qty INT UNSIGNED NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS out_weight DECIMAL(10,2) NULL DEFAULT NULL;

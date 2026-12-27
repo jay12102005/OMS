@@ -102,7 +102,7 @@ render_header(t('nav.fund_issue'), 'fundi');
 <?php if (!$ready): ?><div class="card"><p class="empty"><?= e(fund_ready() ? t('fund.not_ready33') : t('fund.not_ready')) ?></p></div><?php else: $bal = fund_balance($pdo, $uid); ?>
 <?php ps_render($pdo, 'fund/index.php', false, ps_provider_events()); ?>
 <div class="card fn-mini"><div><span class="muted small"><?= e(t('fund.balance_total')) ?></span> <b class="fn-big"><?= e(money(fund_counts_total($bal))) ?></b></div>
-  <div class="fn-bal fn-bal-s"><?php foreach (FUND_DENOMS as $d): ?><div class="fn-bcell<?= $bal[$d] > 0 ? '' : ' zero' ?>"><span><?= e(CURRENCY . $d) ?></span><b><?= (int)$bal[$d] ?></b></div><?php endforeach; ?></div>
+  <div class="fn-bal fn-bal-s"><?php foreach (FUND_DENOMS as $d): ?><div class="fn-bcell<?= $bal[$d] > 0 ? '' : ' zero' ?>"><span><?= e(cur_home() . $d) ?></span><b><?= (int)$bal[$d] ?></b></div><?php endforeach; ?></div>
   <a class="btn btn-outline btn-sm" href="<?= e(url('fund/claim.php')) ?>"><?= e(t('nav.fund_claim')) ?></a></div>
 <form method="get" class="card filters">
   <label class="field"><span><?= e(t('th.date')) ?></span><input type="date" name="date" value="<?= e($date) ?>" required></label>

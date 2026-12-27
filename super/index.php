@@ -67,11 +67,11 @@ render_header(t('nav.dashboard'), 'dash');
         <td data-label="<?= e(t('common.stall')) ?>"><b><?= e($s['name']) ?></b></td>
         <td data-label="<?= e(t('stall.f_type')) ?>"><span class="badge <?= $s['type'] === 'food' ? 'b-amber' : 'b-blue' ?>"><?= e(stall_type_t($s['type'])) ?></span></td>
         <td data-label="<?= e(t('th.orders')) ?>" class="num"><?= (int)($o['c'] ?? 0) ?></td>
-        <td data-label="<?= e(t('dash.ordered_amt')) ?>" class="num"><?= e(money($o['amt'] ?? 0)) ?></td>
-        <?php if ($srOn): ?><td data-label="<?= e(t('dash.sold_amt')) ?>" class="num"><?= e(money($o['sold'] ?? 0)) ?></td>
-        <td data-label="<?= e(t('dash.pending_amt')) ?>" class="num"><?= e(money($o['pend'] ?? 0)) ?></td><?php endif; ?>
-        <?php if ($crOn): ?><td data-label="<?= e(t('dash.cash_collected')) ?>" class="num"><b><?= e(money($cash[$s['id']] ?? 0)) ?></b></td>
-        <td data-label="<?= e(t('cash.online_total')) ?>" class="num"><b><?= e(money($online[$s['id']] ?? 0)) ?></b></td><?php endif; ?>
+        <td data-label="<?= e(t('dash.ordered_amt')) ?>" class="num"><?= e(money($o['amt'] ?? 0, (int)$s['id'])) ?></td>
+        <?php if ($srOn): ?><td data-label="<?= e(t('dash.sold_amt')) ?>" class="num"><?= e(money($o['sold'] ?? 0, (int)$s['id'])) ?></td>
+        <td data-label="<?= e(t('dash.pending_amt')) ?>" class="num"><?= e(money($o['pend'] ?? 0, (int)$s['id'])) ?></td><?php endif; ?>
+        <?php if ($crOn): ?><td data-label="<?= e(t('dash.cash_collected')) ?>" class="num"><b><?= e(money($cash[$s['id']] ?? 0, (int)$s['id'])) ?></b></td>
+        <td data-label="<?= e(t('cash.online_total')) ?>" class="num"><b><?= e(money($online[$s['id']] ?? 0, (int)$s['id'])) ?></b></td><?php endif; ?>
         <td class="actions"><?php if ($s['type'] === 'food' && page_can('orders')): ?><a class="btn btn-outline btn-sm" href="<?= e(url('stall/orders.php?stall=' . (int)$s['id'] . '&from=' . $from . '&to=' . $to)) ?>"><?= e(t('nav.orders_report')) ?></a><?php endif; ?></td>
       </tr>
     <?php endforeach; ?>

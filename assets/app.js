@@ -7,7 +7,7 @@ const OMS = (() => {
     return s;
   };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const money = n => '₹' + Number(n || 0).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const money = n => (window.PAGE && window.PAGE.cur != null ? window.PAGE.cur : '₹') + Number(n || 0).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const trimZ = s => s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s;
   const NOWT = document.body.classList.contains('sec-book');   // Book section: no weight anywhere
   const weight = g => { if (NOWT) return ''; g = Number(g || 0); return g >= 1000 ? trimZ((g / 1000).toFixed(3)) + ' kg' : trimZ(g.toFixed(2)) + ' g'; };
@@ -97,7 +97,8 @@ const OMS = (() => {
         <div class="rc-meta">
           <div><span>${esc(t('th.date'))}</span><b>${esc(o.created_label)}</b></div>
           <div><span>${esc(t('rec.user'))}</span><b>${esc(o.username || o.customer)}</b></div>
-          <div><span>${esc(t('th.payment'))}</span><b>${esc(t('pay.' + o.payment))}</b></div>
+          <div><span>${esc(t('th.payment'))}</span><b>${esc(o.unpaid ? t('js.dn_unpaid') : t('pay.' + o.payment))}</b></div>
+          ${o.table ? `<div class="rc-tb"><span>${esc(t('js.kt_table'))}</span><b>${esc(o.table)}</b></div>` : ''}
           <div><span>${esc(t('rec.order_id'))}</span><b class="mono">${esc(o.code)}</b></div>
         </div>
         <table class="rc-table"><thead><tr><th>${esc(t('th.item'))}</th><th class="r">${esc(t('th.qty'))}</th><th class="r">${esc(t('th.price'))}</th><th class="r">${esc(t('rec.total'))}</th></tr></thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table>
@@ -117,12 +118,25 @@ const OMS = (() => {
         <div class="rc-qrbox" data-qr="${n}"></div><div class="mono big">${esc(o.code)}</div></div></section>`; }).join('');
     // Barcode system: the items were handed over at once, so ONE page with ONE QR (and the order id) at the end - not one per item
     const oneQr = `<section class="rc-slip rc-qrslip"><div class="rc-qr"><div class="rc-qrbox" data-qr="0"></div><div class="mono big">${esc(o.code)}</div></div></section>`;
-    rc.innerHTML = summary + cpSlips + (o.barcode ? (bk ? '' : oneQr) : qrs);
+    rc.innerHTML = summary + cpSlips + (o.dine ? '' : o.barcode ? (bk ? '' : oneQr) : qrs);
     rc.querySelectorAll('.rc-qrbox').forEach(b => qr(b, o.code, 96));
     const fi = rc.querySelector('.rc-fssai img');   // print once the small FSSAI picture is there (or after 1.5 s at the latest)
     let done = false; const go = async () => { if (done) return; done = true; if (await libReady('QRCode')) await new Promise(r => setTimeout(r, 120)); const sent = new Promise(r => { addEventListener('afterprint', r, {once: true}); setTimeout(r, 3000); }); try { window.print(); await sent; } finally { finished(); } };   // never prints before the QR codes are drawn
     if (fi && !fi.complete) { fi.addEventListener('load', () => setTimeout(go, 150)); fi.addEventListener('error', go); setTimeout(go, 1500); } else setTimeout(go, 250);
   });
+
+  // Kitchen slip: code, table, time, what to make, one QR (the Serving scans it). Same queue as the coupons, one after the other.
+  function printKitchen(o) { return printQ = printQ.then(() => printKt(o)).catch(() => {}); }
+  const printKt = async o => {
+    const rc = document.getElementById('receipt');
+    rc.innerHTML = `<section class="rc-slip rc-kt"><div class="rc-head"><h2>${esc(t('js.kt_slip'))}</h2><div class="rc-stall">${esc(o.stall || '')}</div></div>
+      ${o.table ? `<div class="rc-kt-tb">${esc(t('js.kt_table'))} ${esc(o.table)}</div>` : ''}
+      <div class="rc-meta"><div><span>${esc(t('rec.order_id'))}</span><b class="mono">${esc(o.code)}</b></div><div><span>${esc(t('th.date'))}</span><b>${esc(o.at)}</b></div>${o.id < 0 ? `<div><span>${esc(t('js.dn_by'))}</span><b>${esc(o.by)}</b></div>` : ''}</div>
+      <table class="rc-table"><tbody>${o.items.map(i => `<tr><td class="q">${i.qty} ×</td><td>${esc(i.name)}${i.pack ? ' (' + esc(t('rec.pack')) + ')' : ''}${i.spice ? '<br>** ' + esc(t({1: 'js.dn_low', 2: 'js.dn_medium', 3: 'js.dn_high'}[i.spice])) + ' **' : ''}</td></tr>`).join('')}</tbody></table>
+      ${o.id < 0 ? '' : `<div class="rc-qr"><div class="rc-qrbox"></div><div class="mono big">${esc(o.code)}</div></div>`}</section>`;
+    if (o.id > 0 && await libReady('QRCode')) { qr(rc.querySelector('.rc-qrbox'), o.code, 96); await new Promise(r => setTimeout(r, 150)); }
+    const sent = new Promise(r => { addEventListener('afterprint', r, {once: true}); setTimeout(r, 3000); }); window.print(); await sent;
+  };
 
   // phone cards: total rows get the column names too (copied from the table head)
   document.querySelectorAll('table.rtable').forEach(tb => {
@@ -277,7 +291,7 @@ const OMS = (() => {
     };
   }
 
-  return {t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, libReady, qr, printReceipt, giveInit, camFocus, readerTrack, qtyBox, comboAll};
+  return {t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, libReady, qr, printReceipt, printKitchen, giveInit, camFocus, readerTrack, qtyBox, comboAll};
 })();
 
 /* DIGITS: a phone / PC keyboard set to Gujarati, Hindi or Arabic can type ૩ ३ ٣ instead of 3. Number boxes then stay empty and text boxes get letters that break prices and counts.

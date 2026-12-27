@@ -54,6 +54,7 @@ render_header(t('mfg.orders'), 'mfgq');
       <div class="mf-top"><b class="mf-name"><?= e($l['item_name']) ?></b>
         <span class="mf-step"><button type="button" class="btn btn-outline" data-d="-1" aria-label="−1 <?= e($l['item_name']) ?>">−</button><input type="number" name="qty[<?= (int)$l['id'] ?>]" value="<?= e(mfg_q($l['qty'])) ?>" min="0" max="999999" step="0.001" inputmode="decimal" aria-label="<?= e($l['item_name'] . ' - ' . t('th.qty')) ?>"><button type="button" class="btn btn-outline" data-d="1" aria-label="+1 <?= e($l['item_name']) ?>">+</button> <?= e(bom_unit($u)) ?></span>
         <span class="muted small"><?= e(t('mfg.asked')) ?>: <?= e(mfg_q($l['req_qty'])) ?></span></div>
+      <?= mfg_note_html($l) ?>
       <?php if (!$r): ?><p class="alert alert-error"><?= e(t('mfg.err_no_recipe', ['name' => $l['item_name']])) ?></p><?php else: ?>
       <div class="mf-raw"><?php bom_sheet($l['item_name'], $r['main'], $r['unit'], mfg_sheet_rows($r), $r['est'], '', null, (float)$l['qty']); ?></div><?php endif; ?>
     </div>

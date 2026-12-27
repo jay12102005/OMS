@@ -98,10 +98,10 @@ render_header(t('cash.online_title'), 'cash');
     <?= csrf_field() ?><input type="hidden" name="stall" value="<?= $sid ?>"><input type="hidden" name="date" value="<?= e($date) ?>"><input type="hidden" name="cat" value="<?= e($cat) ?>">
     <div class="form-row">
       <?php if ($isFood): ?>
-      <label class="field"><span><?= e(t('mc.stall_fig')) ?> (<?= e(CURRENCY) ?>)</span><input id="oAmt" required readonly value="<?= e(number_format(max(0, $left), 2, '.', '')) ?>"></label>
-      <label class="field"><span><?= e(t('mc.my_fig')) ?> (<?= e(CURRENCY) ?>)</span><input id="oAmt2" name="amount2" required inputmode="decimal" pattern="\d{1,9}(\.\d{1,2})?" placeholder="0.00" <?= $left > 0 ? '' : 'disabled' ?>></label>
+      <label class="field"><span><?= e(t('mc.stall_fig')) ?> (<?= e(cur_sym()) ?>)</span><input id="oAmt" required readonly value="<?= e(number_format(max(0, $left), 2, '.', '')) ?>"></label>
+      <label class="field"><span><?= e(t('mc.my_fig')) ?> (<?= e(cur_sym()) ?>)</span><input id="oAmt2" name="amount2" required inputmode="decimal" pattern="\d{1,9}(\.\d{1,2})?" placeholder="0.00" <?= $left > 0 ? '' : 'disabled' ?>></label>
       <?php else: ?>
-      <label class="field"><span><?= e(t('cash.online_amount', ['cur' => CURRENCY])) ?></span><input id="oAmt" name="amount" required inputmode="decimal" pattern="\d{1,9}(\.\d{1,2})?" placeholder="0.00"></label>
+      <label class="field"><span><?= e(t('cash.online_amount', ['cur' => cur_sym()])) ?></span><input id="oAmt" name="amount" required inputmode="decimal" pattern="\d{1,9}(\.\d{1,2})?" placeholder="0.00"></label>
       <label class="field"><span><?= e(t('cash.online_confirm')) ?></span><input id="oAmt2" name="amount2" required inputmode="decimal" pattern="\d{1,9}(\.\d{1,2})?" placeholder="0.00" disabled></label>
       <?php endif; ?>
     </div>

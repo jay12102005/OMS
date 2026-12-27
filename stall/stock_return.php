@@ -10,7 +10,7 @@ $self = 'stall/stock_return.php' . ($me['role'] === 'super_admin' ? '?stall=' . 
 $ready = sr_ready();
 
 // the same items as on the Stock Order page (of the categories of this stall)
-$st = $pdo->prepare(stock_order_items_sql()); $st->execute([$sid, $sid, $sid, $sid]);
+$st = $pdo->prepare(stock_order_items_sql(false, (int)$sid)); $st->execute([$sid, $sid, $sid, $sid]);
 $stallCats = stall_cats($sid);
 $items = array_values(array_filter($st->fetchAll(), fn($x) => in_array($x['category'] ?? 'nasta', $stallCats, true)));
 

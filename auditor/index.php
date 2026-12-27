@@ -86,7 +86,7 @@ render_header(t('au.menu'), 'audit');
 <script>
 (function () {
   var rows = document.querySelectorAll('.audit-tbl tbody tr'), TXT = <?= json_encode(['full_need' => t('au.err_full', ['n' => '{n}']), 'full_ok' => t('au.confirm_full'), 'done' => t('au.counted_n', ['n' => '{n}'])], JSON_UNESCAPED_UNICODE) ?>;
-  function money(v) { return '₹' + Math.abs(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function money(v) { return <?= json_encode(cur_pre(cur_sym()), JSON_UNESCAPED_UNICODE) ?> + Math.abs(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function calc() {
     var n = 0, net = 0;
     rows.forEach(function (r) {

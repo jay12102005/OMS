@@ -13,6 +13,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
     $a = $_POST['action'] ?? '';
     if (!$ready) flash(t('pws.err_sql'), 'error');
+    elseif ($a === 'stall_add') { $on = (string)($_POST['on'] ?? '0') === '1'; setting_set('stall_add_users', $on ? '1' : '0'); flash(t($on ? 'sadd.on_done' : 'sadd.off_done')); }   // the button sends the wanted state, so a double click does not switch it back
+    elseif ($a === 'stall_add_pick' && sadd_on()) {
+        $all = array_map('intval', $pdo->query('SELECT id FROM users WHERE role = \'stall_admin\' AND event_id = ' . ev())->fetchAll(PDO::FETCH_COLUMN));
+        setting_set('stall_add_admins', implode(',', array_values(array_intersect($all, array_map('intval', (array)($_POST['admins'] ?? [])))))); flash(t('sadd.saved'));
+    }
     elseif ($a === 'save_lock') {
         $ids = array_values(array_unique(array_map('intval', (array)($_POST['protect'] ?? []))));
         $pdo->beginTransaction();
@@ -30,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $users = $pdo->query("SELECT u.id, u.name, u.username, u.role, u.is_active, " . ($ready ? 'u.pw_locked' : '0 AS pw_locked') . ", s.name AS stall_name
-                      FROM users u LEFT JOIN stalls s ON s.id = u.stall_id WHERE " . section_users_sql() . " ORDER BY s.name IS NULL, s.name, FIELD(u.role, 'super_admin', 'stall_admin', 'cash', 'stock', 'seller', 'user'), u.username")->fetchAll();
+                      FROM users u LEFT JOIN stalls s ON s.id = u.stall_id WHERE " . section_users_sql() . " ORDER BY s.name IS NULL, s.name, FIELD(u.role, 'super_admin', 'stall_admin', 'cash', 'stock', 'kitchen', 'waiter', 'seller', 'user'), u.username")->fetchAll();
 // roles that are never reset are always protected
 foreach ($users as &$u) $u['fixed'] = !in_array($u['role'], RESET_ROLES, true);
 unset($u);
@@ -49,6 +54,25 @@ settings_tabs('password');
     <label class="pw-switch"><input type="checkbox" name="pw_view_lock" value="1" <?= pw_gate_on() ? 'checked' : '' ?> <?= $ready ? '' : 'disabled' ?>><span class="pw-sw-track"></span><b><?= e(t('pwg.set_label')) ?></b></label>
     <div class="field-actions"><button class="btn btn-primary" <?= $ready ? '' : 'disabled' ?>><?= e(t('common.save')) ?></button></div>
   </form>
+</section>
+
+<?php $sa = sadd_on(); ?>
+<section class="card">
+  <h2 class="gd-head"><span>👥 <?= e(t('sadd.title')) ?></span>
+    <form method="post" class="gd-sw"><?= csrf_field() ?><input type="hidden" name="action" value="stall_add"><input type="hidden" name="on" value="<?= $sa ? '0' : '1' ?>"><button class="gd-btn <?= $sa ? 'on' : 'off' ?>" <?= $ready ? '' : 'disabled' ?>><i></i><span><?= e(t($sa ? 'gd.on' : 'gd.off')) ?></span></button></form></h2>
+  <p class="muted small"><?= e(t('sadd.note')) ?></p>
+  <?php if ($sa): $saIds = sadd_ids(); $sAdm = $pdo->query("SELECT u.id, u.name, u.username, s.name AS stall_name FROM users u LEFT JOIN stalls s ON s.id = u.stall_id WHERE u.role = 'stall_admin' AND u.is_active = 1 AND u.event_id = " . ev() . ' ORDER BY s.name, u.username')->fetchAll(); ?>
+  <form method="post" id="saddForm"><?= csrf_field() ?><input type="hidden" name="action" value="stall_add_pick">
+    <div class="evc-t"><?= e(t('sadd.pick')) ?></div>
+    <div class="lock-tools"><button type="button" class="btn btn-outline btn-sm" data-all="1"><?= e(t('pws.tick_all')) ?></button><button type="button" class="btn btn-outline btn-sm" data-all=""><?= e(t('pws.tick_none')) ?></button></div>
+    <div class="evc-row" style="padding-bottom:10px">
+    <?php foreach ($sAdm as $x): ?><label class="gdr-cat"><input type="checkbox" name="admins[]" value="<?= (int)$x['id'] ?>" <?= in_array((int)$x['id'], $saIds, true) ? 'checked' : '' ?>> <span><?= e($x['name']) ?> <span class="muted mono"><?= e($x['username']) ?></span><br><small class="muted"><?= e($x['stall_name'] ?? '—') ?></small></span></label><?php endforeach; ?>
+    <?php if (!$sAdm): ?><p class="muted"><?= e(t('pws.none')) ?></p><?php endif; ?>
+    </div>
+    <button class="btn btn-primary"><?= e(t('common.save')) ?></button>
+  </form>
+  <script>document.getElementById('saddForm').addEventListener('click',function(e){var b=e.target.closest('[data-all]');if(b)this.querySelectorAll('[name="admins[]"]').forEach(function(c){c.checked=!!b.dataset.all;});});</script>
+  <?php endif; ?>
 </section>
 
 <section class="card">

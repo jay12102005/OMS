@@ -2,11 +2,18 @@
 /** User management shared by the super admin (all roles) and stall admins (users + sellers of their own stall) */
 
 require_once __DIR__ . '/chat.php';
+/** Super admin > Password protection: ON = the stall admins add Coupon Cashiers, Serving and Kitchen persons of their own stall (stall/users.php). OFF = only the super admin adds users. */
+function sadd_on(): bool { return app_settings_ready() && setting_get('stall_add_users', '0') === '1'; }
+/** the stall admins ticked on that page (user ids) */
+function sadd_ids(): array { return array_values(array_filter(array_map('intval', explode(',', (string)setting_get('stall_add_admins', ''))))); }
+function sadd_ok(int $uid): bool { return sadd_on() && in_array($uid, sadd_ids(), true); }
+/** The categories of a Coupon Cashier are changed by the super admin only; the stall admin just sees them */
+function ucat_can_edit(): bool { return (current_user()['role'] ?? '') === 'super_admin'; }
 function creatable_roles(array $me): array {
     require_once __DIR__ . '/audit.php'; require_once __DIR__ . '/chat.php';
-    if ($me['role'] !== 'super_admin') return ['user', 'seller'];
+    if ($me['role'] !== 'super_admin') return array_merge(['user', 'seller'], kt_on((int)($me['stall_id'] ?? 0)) ? ['kitchen'] : [], dn_on((int)($me['stall_id'] ?? 0)) ? ['waiter'] : []);
     require_once __DIR__ . '/fund.php'; require_once __DIR__ . '/mfg.php';
-    return array_merge(['stall_admin', 'user', 'seller'], cash_role_on() ? ['cash'] : [], ['stock'], fund_ready() ? ['fund'] : [], (function_exists('audit_ready') && audit_ready()) ? ['auditor'] : [], chat_ready() ? ['tech'] : [], mfg_ready() ? array_merge(['maker', 'mgodown'], mfg_pack_ready() ? ['packer'] : []) : [], ['super_admin']);
+    return array_merge(['stall_admin', 'user', 'seller'], kt_ready() ? ['kitchen'] : [], dn_ready() && !is_book() ? ['waiter'] : [], cash_role_on() ? ['cash'] : [], ['stock'], fund_ready() ? ['fund'] : [], (function_exists('audit_ready') && audit_ready()) ? ['auditor'] : [], chat_ready() ? ['tech'] : [], mfg_ready() ? array_merge(['maker', 'mgodown'], mfg_pack_ready() ? ['packer'] : []) : [], ['super_admin']);
 }
 
 /** SQL condition (table alias u) for the users that belong to the section being looked at (Food or Book): the users of its own event, plus the base-event users that work for the section
@@ -24,7 +31,7 @@ function create_user(PDO $pdo, array $me, array $in, ?string &$newPw = null, ?ar
     if (!preg_match('/^[A-Za-z0-9_.]{3,30}$/', $username)) return t('users.err_username');
     if ($pass !== '' && strlen($pass) < 6) return t('users.err_password');
     if (!in_array($role, creatable_roles($me), true)) return t('users.err_role');
-    $same = ['stall_admin', 'user', 'seller'];   // these roles live in the section's event and can be changed into each other; every other role keeps its role
+    $same = ['stall_admin', 'user', 'seller', 'kitchen', 'waiter'];   // these roles live in the section's event and can be changed into each other; every other role keeps its role
     if ($edit && $role !== $edit['role'] && (!in_array($role, $same, true) || !in_array($edit['role'], $same, true) || (int)$edit['id'] === (int)$me['id'])) return t('users.err_role_lock');
     $editId = $edit ? (int)$edit['id'] : 0;
 
@@ -39,12 +46,14 @@ function create_user(PDO $pdo, array $me, array $in, ?string &$newPw = null, ?ar
         if ($role === 'seller' && cat_is_barcode($cat)) return t('bc.err_no_seller', ['cat' => cat_name($cat)]);   // Barcode system: the user hands the items over, no seller
     }
     $stallId = null;
-    if (in_array($role, ['stall_admin', 'user', 'seller'], true)) {
+    if (in_array($role, $same, true)) {
         $stallId = $me['role'] === 'stall_admin' ? (int)$me['stall_id'] : (int)($in['stall_id'] ?? 0);
         $st = $pdo->prepare('SELECT name, type, is_active FROM stalls WHERE id = ? AND event_id = ?'); $st->execute([$stallId, ev()]);
         $stall = $st->fetch();
         if (!$stall) return t('users.err_stall');
         if ($role !== 'stall_admin' && $stall['type'] !== 'food') return t('users.err_book_stall');
+        if ($role === 'kitchen' && !kt_on($stallId)) return t('kt.err_no', ['stall' => $stall['name']]);   // the Stall Admin form of this stall says Kitchen person: No
+        if ($role === 'waiter' && !dn_on($stallId)) return t('dn.err_no', ['stall' => $stall['name']]);
         if ($cat !== null && stall_cat_ok($stallId, $cat) && !cat_is_on($cat, $stallId)) return t('cat.err_off_user', ['cat' => cat_name($cat)]);   // switched OFF for this stall (Stalls page)
         if ($cat !== null && !stall_cat_ok($stallId, $cat)) return t('cat.err_stall', ['cat' => cat_name($cat), 'stall' => $stall['name']]);   // the category is not ticked for this stall
         foreach ($extraCats as $x) {   // the extra categories: Scan & Delivery only, ON in this stall
@@ -54,6 +63,9 @@ function create_user(PDO $pdo, array $me, array $in, ?string &$newPw = null, ?ar
             if (cat_mode($x) !== cat_mode((string)$cat)) return t('ucat.err_scan_only');   // the categories of one cashier are all Scan & Delivery or all Barcode (the two have different order pages)
         }
     }
+    $ctry = 0; if ($role === 'stall_admin' && $me['role'] === 'super_admin' && ctry_ready() && isset($in['country_id'])) { $ctry = (int)$in['country_id']; if (!isset(ctry_ensure()[$ctry])) return t('cp.err_pick'); }   // the country of his stall
+    $kit = $role === 'stall_admin' && $me['role'] === 'super_admin' && kt_ready() && in_array($in['kitchen_on'] ?? '', ['0', '1'], true) ? (int)$in['kitchen_on'] : null;   // Kitchen person Yes / No of his stall
+    $ordP = $kit !== null && dn_ready() && !is_book() ? ($kit && ($in['order_on'] ?? '0') === '1' ? 1 : 0) : null;   // Order person: only together with Kitchen person Yes
     $adminCats = null;   // stall admin: NULL = all the categories of his stall
     if ($role === 'stall_admin' && admincats_ready()) {
         $have = stall_cats($stallId); $pick = array_values(array_intersect($have, array_map('strval', (array)($in['admin_cats'] ?? []))));
@@ -96,6 +108,9 @@ function create_user(PDO $pdo, array $me, array $in, ?string &$newPw = null, ?ar
         if (sa_sections_ready() && ($staffSec || $role === 'auditor') && $me['role'] === 'super_admin') { $set[] = 'sections = ?'; $par[] = $staffSec ? $secCash : $audSec; }
         $par[] = $editId;
         $pdo->prepare('UPDATE users SET ' . implode(', ', $set) . ' WHERE id = ?')->execute($par);
+        if ($ctry) ctry_from_form($pdo, $stallId, $ctry);
+        if ($kit !== null) $pdo->prepare('UPDATE stalls SET kitchen_on = ? WHERE id = ? AND event_id = ?')->execute([$kit, $stallId, ev()]);
+        if ($ordP !== null) $pdo->prepare('UPDATE stalls SET order_on = ? WHERE id = ? AND event_id = ?')->execute([$ordP, $stallId, ev()]);
         if (uec_ready()) { $pdo->prepare('DELETE FROM user_extra_cats WHERE user_id = ?')->execute([$editId]); $ix = $pdo->prepare('INSERT IGNORE INTO user_extra_cats (user_id, cat_key) VALUES (?,?)'); foreach ($extraCats as $x) $ix->execute([$editId, $x]); }
         if ($role === 'auditor') audit_set_stalls($pdo, $editId, $audIds, $audSec);
         if ($role === 'tech') tech_set_stalls($pdo, $editId, $techIds);
@@ -110,6 +125,9 @@ function create_user(PDO $pdo, array $me, array $in, ?string &$newPw = null, ?ar
     $pdo->prepare('INSERT INTO users (event_id, name, username, password, pw_plain, role, stall_id, category, pay_perm, counter) VALUES (?,?,?,?,?,?,?,?,?,?)')
         ->execute([$evId, $name, $username, password_hash($newPw, PASSWORD_DEFAULT), $plain, $role, $stallId, $cat, $role === 'user' ? $perm : 'both', $counter]);
     $newId = (int)$pdo->lastInsertId();
+    if ($ctry) ctry_from_form($pdo, $stallId, $ctry);
+    if ($kit !== null) $pdo->prepare('UPDATE stalls SET kitchen_on = ? WHERE id = ? AND event_id = ?')->execute([$kit, $stallId, ev()]);
+    if ($ordP !== null) $pdo->prepare('UPDATE stalls SET order_on = ? WHERE id = ? AND event_id = ?')->execute([$ordP, $stallId, ev()]);
     if ($extraCats && uec_ready()) { $ix = $pdo->prepare('INSERT IGNORE INTO user_extra_cats (user_id, cat_key) VALUES (?,?)'); foreach ($extraCats as $x) $ix->execute([$newId, $x]); }
     if ($staffSec && $secCash !== 'both') $pdo->prepare('UPDATE users SET sections = ? WHERE id = ?')->execute([$secCash, $newId]);
     if ($role === 'auditor') { audit_set_stalls($pdo, $newId, $audIds, $audSec); if (sa_sections_ready()) $pdo->prepare('UPDATE users SET sections = ? WHERE id = ?')->execute([$audSec, $newId]); }
@@ -119,13 +137,20 @@ function create_user(PDO $pdo, array $me, array $in, ?string &$newPw = null, ?ar
     return null;
 }
 
+/** the country of the Stall Admin form goes to his stall; a stall that already took orders: its old amounts stay as numbers */
+function ctry_from_form(PDO $pdo, int $stallId, int $cid): void {
+    $was = cur_sym($stallId); if (!ctry_set_stall($stallId, $cid)) return;
+    $q = $pdo->prepare('SELECT s.name, EXISTS (SELECT 1 FROM orders o WHERE o.stall_id = s.id) x FROM stalls s WHERE s.id = ?'); $q->execute([$stallId]); $s = $q->fetch();
+    flash(t('cp.stall_set', ['stall' => $s['name'], 'country' => ctry_label($stallId)]) . ((int)$s['x'] && $was !== cur_sym($stallId) ? ' ' . t('cp.stall_old') : ''));
+}
+
 /** Loads a user the current admin may manage, or null */
 function managed_user(PDO $pdo, array $me, int $id): ?array {
     $st = $pdo->prepare("SELECT * FROM users WHERE id = ? AND (event_id = ? OR (role IN ('cash','auditor','fund','stock','tech') AND event_id = ?))"); $st->execute([$id, ev(), ev_base()]);   // a cash user of the main event is managed from the Book section too
     $u = $st->fetch();
     if (!$u) return null;
-    if ($me['role'] === 'stall_admin' && (!in_array($u['role'], ['user', 'seller'], true) || (int)$u['stall_id'] !== (int)$me['stall_id'])) return null;
-    if ($me['role'] === 'stall_admin' && !cat_in_scope((string)($u['category'] ?? ''))) return null;   // a user of a category he does not manage
+    if ($me['role'] === 'stall_admin' && (!in_array($u['role'], ['user', 'seller', 'kitchen', 'waiter'], true) || (int)$u['stall_id'] !== (int)$me['stall_id'])) return null;
+    if ($me['role'] === 'stall_admin' && !in_array($u['role'], ['kitchen', 'waiter'], true) && !cat_in_scope((string)($u['category'] ?? ''))) return null;   // a user of a category he does not manage
     return $u;
 }
 
@@ -157,7 +182,7 @@ function pw_gate_button(): void {
 
 /** Has this user ever done anything (orders, collections, deliveries, refunds, stock ...)? Then he can only be disabled, never deleted. */
 function user_has_records(PDO $pdo, int $id): bool {
-    $cols = ['orders' => ['user_id'], 'deliveries' => ['delivered_by'], 'refunds' => ['user_id'], 'refund_requests' => ['user_id', 'decided_by'], 'user_collections' => ['user_id', 'collected_by'],
+    $cols = ['orders' => array_merge(['user_id'], kt_ready() ? ['ready_by'] : []), 'dine_bills' => ['opened_by', 'paid_by'], 'dine_rounds' => ['user_id', 'ready_by'], 'deliveries' => ['delivered_by'], 'refunds' => ['user_id'], 'refund_requests' => ['user_id', 'decided_by'], 'user_collections' => ['user_id', 'collected_by'],
         'cash_entries' => ['submitted_by'], 'online_collections' => ['submitted_by'], 'direct_collections' => ['submitted_by'], 'direct_edit_requests' => ['requested_by', 'decided_by'], 'cash_days' => ['submitted_by'],
         'cash_day_edits' => ['granted_by'], 'collection_unlocks' => ['unlocked_by'], 'fund_claims' => ['user_id'], 'fund_gives' => ['accepted_by'], 'fund_returns' => ['got_by'], 'bhet_records' => ['created_by'], 'godown_bhet_records' => ['created_by'],
         'damage_returns' => ['created_by', 'decided_by'], 'stock_orders' => ['created_by', 'dispatched_by'], 'stock_returns' => ['created_by', 'verified_by'], 'stock_first_assign' => ['assigned_by'], 'mfg_stock_log' => ['user_id'], 'mfg_internal' => ['maker_id'], 'mfg_orders' => ['created_by', 'decided_by', 'reject_by', 'packing_by'], 'mfg_packs' => ['user_id'], 'mfg_dispatches' => ['created_by']];
@@ -244,7 +269,7 @@ function handle_user_action(PDO $pdo, array $me, string $action): bool {
         }
     } elseif ($action === 'ucats') {   // the other Scan & Delivery categories of a Coupon Cashier (his first category stays)
         $sid = (int)$u['stall_id']; $prim = (string)($u['category'] ?? '');
-        if ($u['role'] !== 'user' || !uec_ready() || !cat_valid($prim)) flash(t('err.access_denied'), 'error');
+        if ($u['role'] !== 'user' || !uec_ready() || !cat_valid($prim) || !ucat_can_edit()) flash(t('err.access_denied'), 'error');
         else {
             $ok = array_values(array_filter(stall_cats($sid), fn($c) => $c !== $prim && cat_mode($c) === cat_mode($prim) && cat_is_on($c, $sid) && cat_in_scope($c)));
             $pick = array_values(array_intersect($ok, array_map('strval', (array)($_POST['cats'] ?? []))));
@@ -288,7 +313,7 @@ function render_users_table(array $users, array $me, bool $showStall): void { ?>
         <td data-label="<?= e(t('th.name')) ?>"><b><?= e($u['name']) ?></b></td>
         <td data-label="<?= e(t('th.username')) ?>" class="mono"><?= e($u['username']) ?></td>
         <td data-label="<?= e(t('th.role')) ?>"><span class="badge b-blue"><?= e(t('role.' . $u['role'])) ?></span></td>
-        <?php if ($showStall): ?><td data-label="<?= e(t('common.stall')) ?>"><?php if ($u['role'] === 'auditor' && audit_ready()): $an = audit_stall_choices(); $ai = auditor_stall_ids((int)$u['id']); echo $ai ? e(implode(', ', array_map(fn($x) => $an[$x]['name'] ?? '—', $ai))) : '—'; elseif ($u['role'] === 'tech' && chat_ready()): $an = audit_stall_choices(); $ai = tech_stall_ids((int)$u['id']); echo $ai ? e(implode(', ', array_map(fn($x) => $an[$x]['name'] ?? '—', $ai))) : '—'; elseif ($u['role'] === 'mgodown'): require_once __DIR__ . '/mfg.php'; echo '🏭 ' . e(t('role.maker')) . ': ' . e(mfg_link_names((int)$u['id'])); else: ?><?= e($u['stall_name'] ?? '—') ?><?php endif; ?></td><?php endif; ?>
+        <?php if ($showStall): ?><td data-label="<?= e(t('common.stall')) ?>"><?php if ($u['role'] === 'auditor' && audit_ready()): $an = audit_stall_choices(); $ai = auditor_stall_ids((int)$u['id']); echo $ai ? e(implode(', ', array_map(fn($x) => $an[$x]['name'] ?? '—', $ai))) : '—'; elseif ($u['role'] === 'tech' && chat_ready()): $an = audit_stall_choices(); $ai = tech_stall_ids((int)$u['id']); echo $ai ? e(implode(', ', array_map(fn($x) => $an[$x]['name'] ?? '—', $ai))) : '—'; elseif ($u['role'] === 'mgodown'): require_once __DIR__ . '/mfg.php'; echo '🏭 ' . e(t('role.maker')) . ': ' . e(mfg_link_names((int)$u['id'])); else: ?><?= e($u['stall_name'] ?? '—') ?><?php if ($u['role'] === 'stall_admin' && count(ctry_all()) > 1): ?><div class="muted small">🌍 <?= e(ctry_label((int)$u['stall_id'])) ?></div><?php endif; if ($u['role'] === 'stall_admin' && kt_on((int)$u['stall_id'])): ?><div class="muted small">👨‍🍳 <?= e(t('role.kitchen')) ?>: <?= e(t('common.yes')) ?></div><?php endif; endif; ?></td><?php endif; ?>
         <td data-label="<?= e(t('cat.category')) ?>">
           <?php if ($u['role'] === 'stall_admin' && $showStall && admincats_ready()):
               $sc = stall_cats((int)$u['stall_id']); $mine = ($u['admin_cats'] ?? null) === null ? $sc : array_values(array_filter(explode(',', (string)$u['admin_cats']), 'strlen')); ?>
@@ -301,7 +326,7 @@ function render_users_table(array $users, array $me, bool $showStall): void { ?>
           <?php elseif (!empty($u['category']) && cat_valid($u['category'])): ?><span class="badge b-amber<?= cat_is_on($u['category'], (int)($u['stall_id'] ?? 0)) ? '' : ' b-off' ?>"><?= e(cat_icon($u['category'])) ?> <?= e(cat_name($u['category'])) ?></span>
             <?php if ($u['role'] === 'user' && uec_ready()): $uid_ = (int)$u['id']; $sidU = (int)($u['stall_id'] ?? 0);
                 foreach (array_slice(user_cats($uid_), 1) as $xc): ?> <span class="badge b-amber"><?= e(cat_icon($xc)) ?> <?= e(cat_name($xc)) ?></span><?php endforeach;
-                $cand = array_values(array_filter(stall_cats($sidU), fn($c) => $c !== $u['category'] && cat_mode($c) === cat_mode((string)$u['category']) && cat_is_on($c, $sidU) && cat_in_scope($c)));
+                $cand = !ucat_can_edit() ? [] : array_values(array_filter(stall_cats($sidU), fn($c) => $c !== $u['category'] && cat_mode($c) === cat_mode((string)$u['category']) && cat_is_on($c, $sidU) && cat_in_scope($c)));   // the stall admin only sees the categories
                 if ($cand): $mineX = array_slice(user_cats($uid_), 1); ?>
               <details class="ucat-edit"><summary><?= e(t('ucat.more')) ?></summary>
                 <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="ucats"><input type="hidden" name="id" value="<?= $uid_ ?>">
@@ -366,9 +391,9 @@ function render_users_table(array $users, array $me, bool $showStall): void { ?>
 <?php }
 
 /** Create-user form. $stalls: stalls to choose from (super admin), or null for a stall admin (own stall) */
-function render_user_form(array $me, ?array $stalls, ?array $edit = null): void { $roles = creatable_roles($me);
+function render_user_form(array $me, ?array $stalls, ?array $edit = null): void { $roles = creatable_roles($me); if ($stalls !== null) { ctry_ensure(); }
   $ev = fn(string $k) => $edit ? (string)($edit[$k] ?? '') : '';   // EDIT: the same form, filled with the user
-  $eRole = $ev('role'); $roleLock = $edit && (!in_array($eRole, ['stall_admin', 'user', 'seller'], true) || (int)$edit['id'] === (int)$me['id']);
+  $eRole = $ev('role'); $roleLock = $edit && (!in_array($eRole, ['stall_admin', 'user', 'seller', 'kitchen', 'waiter'], true) || (int)$edit['id'] === (int)$me['id']);
   $eCats = ($edit && $eRole === 'user' && function_exists('user_cats')) ? user_cats((int)$edit['id']) : ($edit && $ev('category') !== '' ? [$ev('category')] : []);
   $eAdm = ($edit && $eRole === 'stall_admin') ? (($edit['admin_cats'] ?? null) === null ? null : array_filter(explode(',', (string)$edit['admin_cats']), 'strlen')) : null;
   ?>
@@ -381,9 +406,31 @@ function render_user_form(array $me, ?array $stalls, ?array $edit = null): void 
       <select name="role" id="roleSel" <?= $roleLock ? 'disabled' : '' ?>><?php foreach ($roles as $r): ?><option value="<?= $r ?>" <?= $eRole === $r ? 'selected' : '' ?>><?= e(t('role.' . $r)) ?></option><?php endforeach; ?></select><?php if ($roleLock): ?><input type="hidden" name="role" value="<?= e($eRole) ?>"><?php endif; ?></label>
     <?php if ($stalls !== null): ?>
     <label class="field"><span><?= e(t('common.stall')) ?></span>
-      <select name="stall_id" id="stallSel"><?php foreach ($stalls as $s): ?><option value="<?= (int)$s['id'] ?>" <?= $edit && (int)$edit['stall_id'] === (int)$s['id'] ? 'selected' : '' ?> data-cats="<?= e(implode(',', stall_cats_on((int)$s['id']))) ?>" data-acats="<?= e(implode(',', stall_cats((int)$s['id']))) ?>"><?= e($s['name']) ?> (<?= e(stall_type_t($s['type'])) ?>)</option><?php endforeach; ?></select></label>
+      <select name="stall_id" id="stallSel"><?php foreach ($stalls as $s): ?><option value="<?= (int)$s['id'] ?>" <?= $edit && (int)$edit['stall_id'] === (int)$s['id'] ? 'selected' : '' ?> data-cats="<?= e(implode(',', stall_cats_on((int)$s['id']))) ?>" data-acats="<?= e(implode(',', stall_cats((int)$s['id']))) ?>"<?php if (ctry_ready()): ?> data-ctry="<?= (int)(ctry_alt((int)$s['id']) ?: (ctry_home()['id'] ?? 0)) ?>"<?php endif; ?><?php if (kt_on((int)$s['id'])): ?> data-kit="1"<?php endif; ?><?php if (dn_on((int)$s['id'])): ?> data-ord="1"<?php endif; ?>><?= e($s['name']) ?> (<?= e(stall_type_t($s['type'])) ?>)</option><?php endforeach; ?></select></label>
     <?php endif; ?>
-    <?php $formCats = $stalls === null ? stall_cats_on((int)$me['stall_id']) : cats_on(); if ($edit && $ev('category') !== '' && !in_array($ev('category'), $formCats, true) && cat_valid($ev('category'))) $formCats[] = $ev('category'); ?>
+    <?php if ($stalls !== null && ctry_ready()): ?>
+    <label class="field" id="ctryField" hidden><span>🌍 <?= e(t('cp.country')) ?></span>
+      <select name="country_id" id="ctrySel" disabled><?php foreach (ctry_ensure() as $cr): ?><option value="<?= (int)$cr['id'] ?>"><?= e($cr['name'] . ' (' . $cr['currency'] . ')') ?></option><?php endforeach; ?></select></label><p class="muted small" id="ctryNote" style="flex-basis:100%;margin:0" hidden>🌍 <?= e(t('cp.user_note')) ?></p>
+    <script>(function(){var r=document.getElementById('roleSel'),f=document.getElementById('ctryField'),c=document.getElementById('ctrySel'),s=document.getElementById('stallSel');if(!r||!f||!s)return;   // Stall Admin: the country of the chosen stall
+      var pick=function(){var o=s.options[s.selectedIndex];if(o&&o.getAttribute('data-ctry'))c.value=o.getAttribute('data-ctry');},u=function(){var on=r.value==='stall_admin';f.hidden=!on;document.getElementById('ctryNote').hidden=!on;c.disabled=!on;};
+      s.addEventListener('change',pick);r.addEventListener('change',u);pick();u();})();</script>
+    <?php endif; ?>
+    <?php if ($stalls !== null && kt_ready()): ?>
+    <label class="field" id="kitField" hidden><span>👨‍🍳 <?= e(t('role.kitchen')) ?></span>
+      <select name="kitchen_on" id="kitSel" disabled><option value="0"><?= e(t('common.no')) ?></option><option value="1"><?= e(t('common.yes')) ?></option></select></label>
+    <?php if (dn_ready() && !is_book()): ?><label class="field" id="ordField" hidden><span>🍽 <?= e(t('role.waiter')) ?></span>
+      <select name="order_on" id="ordSel" disabled><option value="0"><?= e(t('common.no')) ?></option><option value="1"><?= e(t('common.yes')) ?></option></select></label><?php endif; ?>
+    <p class="muted small" id="kitNote" style="flex-basis:100%;margin:0" hidden></p>
+    <script>(function(){var r=document.getElementById('roleSel'),f=document.getElementById('kitField'),k=document.getElementById('kitSel'),n=document.getElementById('kitNote'),s=document.getElementById('stallSel'),of=document.getElementById('ordField'),ok=document.getElementById('ordSel');if(!r||!f||!s)return;
+      var L=<?= json_encode(['o' => t('dn.form_note'), 'ok' => t('dn.form_kit'), 'ox' => t('dn.form_none'), 'a' => t('kt.form_note'), 'k' => t('kt.form_kit'), 'x' => t('kt.form_none')], JSON_UNESCAPED_UNICODE) ?>;
+      var pick=function(){var o=s.options[s.selectedIndex];k.value=o&&o.getAttribute('data-kit')?'1':'0';if(ok)ok.value=o&&o.getAttribute('data-ord')?'1':'0';};   // Stall Admin: what his stall has now
+      var u=function(){var a=r.value==='stall_admin',wt=r.value==='waiter',kit=r.value==='kitchen'||wt,at=wt?'data-ord':'data-kit',any=false;f.hidden=!a;k.disabled=!a;if(of){of.hidden=!a||k.value!=='1';ok.disabled=of.hidden;}   // Order person: only with Kitchen person Yes
+        Array.prototype.forEach.call(s.options,function(o){var off=kit&&!o.getAttribute(at);o.disabled=off;o.hidden=off;if(!off&&any===false)any=o;});   // Kitchen person: only the stalls with Yes
+        if(kit&&any&&s.options[s.selectedIndex].disabled){s.value=any.value;s.dispatchEvent(new Event('change'));}
+        n.hidden=!(a||kit);n.textContent=wt?'🍽 '+(any?L.ok:L.ox):'👨‍🍳 '+(a?L.a+(of&&!of.hidden?' '+L.o:''):(any?L.k:L.x));};
+      s.addEventListener('change',function(){pick();u();});r.addEventListener('change',u);k.addEventListener('change',u);pick();u();})();</script>
+    <?php endif; ?>
+    <?php $formCats = $stalls === null ? array_values(array_filter(stall_cats_on((int)$me['stall_id']), 'cat_in_scope')) : cats_on(); if ($edit && $ev('category') !== '' && !in_array($ev('category'), $formCats, true) && cat_valid($ev('category'))) $formCats[] = $ev('category'); ?>
     <label class="field" id="catField"><span><?= e(t('cat.category')) ?></span>
       <select name="category" id="catSel"><?php foreach ($formCats as $c): ?><option value="<?= e($c) ?>" <?= $ev('category') === $c ? 'selected' : '' ?>><?= e(cat_name($c)) ?></option><?php endforeach; ?></select></label>
     <?php if (uec_ready()): ?>
@@ -417,7 +464,7 @@ function render_user_form(array $me, ?array $stalls, ?array $edit = null): void 
   <script>(function(){var r=document.getElementById('roleSel'),w=document.getElementById('audWrap');if(r&&w){var u=function(){w.hidden=r.value!=='auditor';};r.addEventListener('change',u);u();}})();</script>
   <script>(function(){var r=document.getElementById('roleSel'),w=document.getElementById('techWrap');if(r&&w){var u=function(){w.hidden=r.value!=='tech';var c=w.querySelectorAll('input');for(var i=0;i<c.length;i++)c[i].disabled=r.value!=='tech';};r.addEventListener('change',u);u();}})();</script>
   <script>(function(){var r=document.getElementById('roleSel'),f=document.getElementById('cashSecField');if(r&&f){var u=function(){f.hidden=['cash','fund','stock'].indexOf(r.value)<0;};r.addEventListener('change',u);u();}})();</script>
-  <script>(function(){var r=document.getElementById('roleSel'),m=document.getElementById('makerField'),s=document.getElementById('stallSel');if(!r||!m)return;var p=r.form.querySelector('[name=pay_perm]');var u=function(){var no=['maker','mgodown','packer'].indexOf(r.value)>-1;m.hidden=r.value!=='mgodown';if(s)s.closest('.field').hidden=no;if(p)p.closest('.field').hidden=no;};r.addEventListener('change',u);u();   /* these roles have no stall and take no money */
+  <script>(function(){var r=document.getElementById('roleSel'),m=document.getElementById('makerField'),s=document.getElementById('stallSel');if(!r)return;var p=r.form.querySelector('[name=pay_perm]');var u=function(){var no=['maker','mgodown','packer'].indexOf(r.value)>-1;if(m)m.hidden=r.value!=='mgodown';if(s)s.closest('.field').hidden=no;if(p)p.closest('.field').hidden=no||r.value==='kitchen'||r.value==='waiter';};r.addEventListener('change',u);u();   /* these roles have no stall and take no money */
   })();</script>
   <?php if (!$formCats): ?><p class="muted small">⚠️ <?= e(t($stalls === null ? 'cat.none_stall' : 'cat.none_on')) ?></p><?php endif; ?>
   <script>(function(){var r=document.getElementById('roleSel'),f=document.getElementById('catField');if(r&&f){var u=function(){f.hidden=!(r.value==='user'||r.value==='seller');};r.addEventListener('change',u);u();}
@@ -431,7 +478,7 @@ function render_user_form(array $me, ?array $stalls, ?array $edit = null): void 
     if(!r||!f||!cs)return;
     var BCm=<?= json_encode(array_values(array_filter(cat_all(), fn($c) => cat_mode($c) === 'barcode'))) ?>;
     function run(){
-      var ok=ss?(ss.options[ss.selectedIndex].getAttribute('data-cats')||'').split(','):<?= json_encode($stalls === null ? stall_cats_on((int)$me['stall_id']) : []) ?>;
+      var ok=ss?(ss.options[ss.selectedIndex].getAttribute('data-cats')||'').split(','):<?= json_encode($stalls === null ? $formCats : []) ?>;
       var scan=ok.filter(function(c){return c&&BCm.indexOf(c)<0;}),bcl=ok.filter(function(c){return c&&BCm.indexOf(c)>-1;});
       var multi=r.value==='user'&&(scan.length>=2||bcl.length>=2);   // 2+ categories of the same order system
       f.hidden=!multi;if(cf)cf.hidden=multi||!(r.value==='user'||r.value==='seller');cs.disabled=multi;

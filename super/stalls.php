@@ -12,7 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (function_exists('is_book') && is_book()) $type = 'food';   // Book section: every stall works like a food stall (the full system)
         if ($name === '' || str_len($name) > 100) flash(t('stall.err_name'), 'error');
         elseif (!in_array($type, ['food', 'book'], true)) flash(t('stall.err_type'), 'error');
-        else { $pdo->prepare('INSERT INTO stalls (event_id, name, type) VALUES (?,?,?)')->execute([ev(), $name, $type]); flash(t('stall.added')); }
+        else { $pdo->prepare('INSERT INTO stalls (event_id, name, type) VALUES (?,?,?)')->execute([ev(), $name, $type]); stall_rows_ensure((int)$pdo->lastInsertId()); flash(t('stall.added')); }
     } elseif ($action === 'cats_save') {   // which categories a stall works with
         $sid = (int)($_POST['id'] ?? 0);
         $st = $pdo->prepare("SELECT id, name FROM stalls WHERE id = ? AND event_id = ? AND type = 'food'"); $st->execute([$sid, ev()]); $stall = $st->fetch();
@@ -27,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $del = array_diff($before, $new);
                 $dq = $pdo->prepare('DELETE FROM stall_categories WHERE stall_id = ? AND cat_key = ?'); foreach ($del as $c) $dq->execute([$sid, $c]);
                 $ins = $pdo->prepare('INSERT IGNORE INTO stall_categories (stall_id, cat_key) VALUES (?,?)'); foreach (array_diff($new, $keep) as $c) $ins->execute([$sid, $c]);
-                $pdo->commit(); flash(t('cat.stall_saved', ['stall' => $stall['name']]));
+                $pdo->commit(); stall_rows_ensure($sid); flash(t('cat.stall_saved', ['stall' => $stall['name']]));
             } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); error_log('[OMS stall cats] ' . $e->getMessage()); flash(t('api.server'), 'error'); redirect('super/stalls.php'); }
             $gone = array_diff($before, $new);   // categories taken away: their users can no longer order
             if ($gone) {

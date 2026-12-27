@@ -110,7 +110,7 @@
   const noStock = i => i.stock < 1 ? t('js.bc_out', {name: i.name}) : t('js.only_n', {name: i.name, n: i.stock});   // really empty, or everything that is left is in the cart already
   function add(i, delta = 1, quiet = false) {
     let n = (cart[i.id] || 0) + delta;
-    if (delta > 0 && i.stopped) { if (!quiet) toast(t('api.item_stopped', {name: i.name}), 'error'); return false; }
+    if (delta > 0 && i.stopped) { if (!quiet) toast(t(i.stopped === 2 ? 'api.no_price' : 'api.item_stopped', {name: i.name}), 'error'); return false; }
     if (delta > 0 && n > i.stock) { if (!quiet) toast(noStock(i), 'error'); return false; }
     n = Math.min(999, n);
     if (n <= 0) delete cart[i.id]; else cart[i.id] = n;
@@ -132,7 +132,7 @@
     lastRes = {kind: 'stock', item: i}; return false;
   }
 
-  const stockTag = (s, stopped) => stopped ? `<span class="stock stock-out">${esc(t('js.stopped'))}</span>` : s < 1 ? `<span class="stock stock-out">${esc(t('js.stock_out'))}</span>` : s <= LOW ? `<span class="stock stock-low">${esc(t('js.stock_low', {n: s}))}</span>` : `<span class="stock stock-ok">${esc(t('js.stock_ok', {n: s}))}</span>`;
+  const stockTag = (s, stopped) => stopped ? `<span class="stock stock-out">${esc(t(stopped === 2 ? 'js.no_price' : 'js.stopped'))}</span>` : s < 1 ? `<span class="stock stock-out">${esc(t('js.stock_out'))}</span>` : s <= LOW ? `<span class="stock stock-low">${esc(t('js.stock_low', {n: s}))}</span>` : `<span class="stock stock-ok">${esc(t('js.stock_ok', {n: s}))}</span>`;
   function cardHtml(i, g) {
     const n = cart[i.id] || 0, out = i.stock < 1 || !!i.stopped;
     const alone = BOOK && i.discount_pct > 0 ? `<s class="muted small">${money(i.price)}</s> ${money(sp(i))} <span class="badge b-green">−${+i.discount_pct}%</span>` : money(i.price);
@@ -199,7 +199,7 @@
     h += outRows.join('');
     h += ids.filter(id => !(BOOK && totIn(id) > 0)).map(id => line(id)).join('');   // not inside any formed combo = a plain item (its own discount)
     if (BOOK) { fitCc(); const gv = COUPONS.filter(p => cc[p.id]).map(p => `${esc(p.name)} × ${cc[p.id]}`).join(', '); if (gv) h += `<div class="grp-note">🎟 ${gv}</div>`; }
-    if (BOOK) {   // the whole cart in full rupees, same rule as cart_round() on the server: 120.50 -> 121.00
+    if (BOOK && !(window.PAGE && window.PAGE.exact)) {   // the whole cart in full rupees, same rule as cart_round() on the server: 120.50 -> 121.00
       const full = Math.floor(r2(ta) + 0.5), d = r2(full - ta); ta = full;
       if (Math.abs(d) > 0.004) h += `<div class="cart-line"><div class="cl-name"><small>${esc(t('js.round_off'))}</small></div><div class="cl-total">${d > 0 ? '+' : '−'}${money(Math.abs(d))}</div></div>`;
     }
@@ -324,7 +324,7 @@
             if (texts.length) {
               const hit = findHit(texts);   // the barcode that belongs to an item wins, whatever else the camera sees
               if (hit && addByCode(hit)) { flash(t('js.bc_added', {name: lastRes.item.name, n: cart[lastRes.item.id]}), 'ok'); beep(true); coolUntil = Date.now() + COOL_OK; badN = 0; badTxt = ''; }
-              else if (hit && lastRes.kind === 'stock') { flash(lastRes.item.stopped ? t('api.item_stopped', {name: lastRes.item.name}) : noStock(lastRes.item), 'bad'); beep(false); coolUntil = Date.now() + COOL_BAD; }
+              else if (hit && lastRes.kind === 'stock') { flash(lastRes.item.stopped ? t(lastRes.item.stopped === 2 ? 'api.no_price' : 'api.item_stopped', {name: lastRes.item.name}) : noStock(lastRes.item), 'bad'); beep(false); coolUntil = Date.now() + COOL_BAD; }
               else if (!hit) {   // not an item: a half-read barcode looks different every frame, so "unknown" is shown only when the SAME text is read 3 times in a row
                 const tx = String(texts[0]).trim(); badN = tx === badTxt ? badN + 1 : 1; badTxt = tx;
                 if (badN >= 3) { flash(t('js.bc_na', {code: tx}), 'bad'); beep(false); coolUntil = Date.now() + COOL_BAD; badN = 0; badTxt = ''; } else msg.textContent = t('js.bc_scan_hold');

@@ -1,6 +1,6 @@
 /* Fund notes tables (500,200,100,50,20,10,5,2,1): live amount per row + total */
 (function () {
-  const cur = '₹';
+  const cur = window.PAGE && window.PAGE.cur != null ? window.PAGE.cur : '₹';
   const fmt = n => cur + Number(n).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   function calc(box) {
     let tot = 0;

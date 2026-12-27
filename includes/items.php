@@ -33,11 +33,12 @@ function stall_sale_items_sql(string $extra = '', string $cat = 'nasta', bool $r
     if (!cat_valid($cat)) $cat = 'nasta';
     require_once __DIR__ . '/orders.php';   // order_items_has_is_open()
     $tm = today_menu_id($cat);
-    return 'SELECT i.id, i.name, i.category, i.price, i.weight, i.pack_charge, ' . (disc_ready() ? 'i.discount_pct' : '0') . ' AS discount_pct,
+    $pr = ctry_price_sql('si.stall_id'); $pk = ctry_price_sql('si.stall_id', 'i', 'pack_charge');   // the price in the country of the stall
+    return 'SELECT i.id, i.name, i.category, ' . $pr . ' AS price, i.weight, ' . $pk . ' AS pack_charge, ' . (disc_ready() ? 'i.discount_pct' : '0') . ' AS discount_pct,
             (SELECT mi.sort_order FROM menu_items mi WHERE mi.menu_id = ' . $tm . ' AND mi.item_id = i.id) AS mpos,
             ' . (menu_counter_ready() ? '(SELECT GROUP_CONCAT(DISTINCT es.counter ORDER BY es.counter) FROM menus em JOIN menu_item_sellers es ON es.menu_id = em.id JOIN users cu ON cu.id = es.seller_id AND cu.stall_id = si.stall_id AND cu.is_active = 1
                 WHERE em.event_id = ' . (int)ev() . ' AND em.menu_date = \'' . sale_day() . '\' AND es.item_id = i.id AND es.counter IS NOT NULL)' : 'NULL') . ' AS counters,
-            ' . ($reserve ? 'GREATEST(si.stock - COALESCE((SELECT SUM(oi.qty - oi.delivered_qty) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.item_id = i.id AND o.stall_id = si.stall_id AND ' . (function_exists('order_items_has_is_open') && order_items_has_is_open() ? 'oi.is_open = 1' : 'oi.delivered_qty < oi.qty') . held_sql('o') . '), 0), 0)' : 'si.stock') . ' AS stock, ' . ($reserve ? 'si.stock AS stall_stock, COALESCE((SELECT SUM(oi.qty - oi.delivered_qty) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.item_id = i.id AND o.stall_id = si.stall_id AND ' . (function_exists('order_items_has_is_open') && order_items_has_is_open() ? 'oi.is_open = 1' : 'oi.delivered_qty < oi.qty') . held_sql('o') . '), 0) AS unsold, ' : '') . stopped_sql() . ' AS stopped
+            ' . ($reserve ? 'GREATEST(si.stock - COALESCE((SELECT SUM(oi.qty - oi.delivered_qty) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.item_id = i.id AND o.stall_id = si.stall_id AND ' . (function_exists('order_items_has_is_open') && order_items_has_is_open() ? 'oi.is_open = 1' : 'oi.delivered_qty < oi.qty') . held_sql('o') . '), 0), 0)' : 'si.stock') . ' AS stock, ' . ($reserve ? 'si.stock AS stall_stock, COALESCE((SELECT SUM(oi.qty - oi.delivered_qty) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.item_id = i.id AND o.stall_id = si.stall_id AND ' . (function_exists('order_items_has_is_open') && order_items_has_is_open() ? 'oi.is_open = 1' : 'oi.delivered_qty < oi.qty') . held_sql('o') . '), 0) AS unsold, ' : '') . ctry_stop_sql($pr, stopped_sql()) . ' AS stopped
             FROM items i JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
             WHERE i.event_id = ' . (int)ev() . ' AND i.category = \'' . $cat . '\' AND i.is_active = 1 AND i.stock_only = 0 AND EXISTS (SELECT 1 FROM users u WHERE u.role = \'seller\' AND u.category = i.category AND u.stall_id = si.stall_id AND u.is_active = 1 AND ' . eff_seller_sql('i.id', "'" . sale_day() . "'", 'u.id') . ')
             AND (' . $tm . ' > 0 AND EXISTS (SELECT 1 FROM menu_items mi2 WHERE mi2.menu_id = ' . $tm . ' AND mi2.item_id = i.id))' . $extra;   // no menu today = nothing is sold
@@ -48,6 +49,7 @@ function stall_sale_items_sql(string $extra = '', string $cat = 'nasta', bool $r
 function cashier_empty_why(int $stallId, string $cat): array {
     $pdo = db(); $tm = today_menu_id($cat);
     if ($tm < 1) return ['key' => 'shop.why_nomenu', 'p' => ['date' => business_date()]];
+    if (dn_on($stallId) && !dn_active($stallId)) return ['key' => 'dn.why_noperson', 'p' => []];   // Order person Yes, but nobody is created yet
     $q = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = 'seller' AND category = ? AND stall_id = ? AND is_active = 1"); $q->execute([$cat, $stallId]);
     if ((int)$q->fetchColumn() < 1) return ['key' => 'shop.why_noseller', 'p' => []];
     $q = $pdo->prepare('SELECT COUNT(*) FROM menu_items mi WHERE mi.menu_id = ?'); $q->execute([$tm]);
@@ -126,6 +128,8 @@ function off_cats_sql(string $col): string {
     $l = sellerless_cats();
     return $l ? "$col IN ('" . implode("','", $l) . "')" : '1 = 0';
 }
+/** the same for ONE stall: with an Order person (Yes) no category of it needs a Serving */
+function noserv_sql(int $sid, string $col): string { return dn_on($sid) ? '1 = 1' : off_cats_sql($col); }
 /** SQL condition: the item is on a menu of today or of a later day (a stall admin may order / return stock only for menu items) */
 function in_menu_from_today_sql(string $item = 'i.id'): string {
     return 'EXISTS (SELECT 1 FROM menu_items mx JOIN menus mxm ON mxm.id = mx.menu_id WHERE mx.item_id = ' . $item . ' AND mxm.event_id = ' . (int)ev() . " AND mxm.menu_date >= '" . business_date() . "')";
@@ -138,17 +142,18 @@ function stall_today_menu_sql(int $stallId, string $item = 'i'): string {
 }
 /** $todayMenu (Stall Admin's stock ORDER page): only the items of today's menu of this stall can be ordered, plus the stock-only items. Params then: [stallId, stallId, stallId]. */
 function stock_order_items_sql(bool $todayMenu = false, int $stallId = 0): string {
+    $pr = ctry_price_sql($stallId) . ' AS price';
     if ($todayMenu) {
-        return 'SELECT i.id, i.name, ' . item_code_sel() . 'i.category, i.price, COALESCE(si.stock, 0) AS stock, i.stock_only, i.warehouse_stock
+        return 'SELECT i.id, i.name, ' . item_code_sel() . 'i.category, ' . $pr . ', COALESCE(si.stock, 0) AS stock, i.stock_only, i.warehouse_stock
             FROM items i LEFT JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
-            WHERE i.event_id = ' . (int)ev() . ' AND i.is_active = 1 AND ((i.stock_only = 0 AND si.item_id IS NOT NULL AND ' . stall_today_menu_sql($stallId) . ' AND (EXISTS (SELECT 1 FROM users u WHERE u.role = \'seller\' AND u.stall_id = ? AND u.is_active = 1 AND ' . eff_seller_sql('i.id', "'" . business_date() . "'", 'u.id') . ') OR ' . off_cats_sql('i.category') . '))
+            WHERE i.event_id = ' . (int)ev() . ' AND i.is_active = 1 AND ((i.stock_only = 0 AND si.item_id IS NOT NULL AND ' . stall_today_menu_sql($stallId) . ' AND (EXISTS (SELECT 1 FROM users u WHERE u.role = \'seller\' AND u.stall_id = ? AND u.is_active = 1 AND ' . eff_seller_sql('i.id', "'" . business_date() . "'", 'u.id') . ') OR ' . noserv_sql($stallId, 'i.category') . '))
                                        OR (i.stock_only = 1 AND (i.stall_id IS NULL OR i.stall_id = ?)))
             ORDER BY i.name';
     }
-    return 'SELECT i.id, i.name, ' . item_code_sel() . 'i.category, i.price, COALESCE(si.stock, 0) AS stock, i.stock_only, i.warehouse_stock
+    return 'SELECT i.id, i.name, ' . item_code_sel() . 'i.category, ' . $pr . ', COALESCE(si.stock, 0) AS stock, i.stock_only, i.warehouse_stock
             FROM items i LEFT JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
             WHERE i.event_id = ' . (int)ev() . ' AND i.is_active = 1 AND ((i.stock_only = 0 AND si.item_id IS NOT NULL AND (EXISTS (SELECT 1 FROM item_sellers x JOIN users u ON u.id = x.seller_id AND u.stall_id = ? AND u.is_active = 1 WHERE x.item_id = i.id)' . stock_menu_sellers_sql('i.id', 'u2', '?') . ') AND ' . in_menu_from_today_sql() . ')
-                                       OR (i.stock_only = 0 AND ' . off_cats_sql('i.category') . ' AND ' . in_menu_from_today_sql() . ')
+                                       OR (i.stock_only = 0 AND ' . noserv_sql($stallId, 'i.category') . ' AND ' . in_menu_from_today_sql() . ')
                                        OR (i.stock_only = 1 AND (i.stall_id IS NULL OR i.stall_id = ?)))
             ORDER BY i.name';
 }
@@ -196,13 +201,25 @@ function user_is_barcode(int $uid, int $stallId): bool {
     $p = user_category($uid); return cat_is_barcode($p, $stallId) && stall_cat_ok($stallId, $p);
 }
 
+/** A stall made AFTER the items (or one that got a new category) has no stock rows yet, so its menu / cashier page would be empty: it gets the missing rows (stock 0) like every other stall.
+ *  Looks first (one fast read), writes only when a row is really missing. */
+function stall_rows_ensure(int $stallId): void {
+    $x = "FROM stalls s JOIN items i ON i.event_id = s.event_id AND i.stock_only = 0 AND i.is_active = 1" . (catdyn_ready() ? ' JOIN stall_categories sc ON sc.stall_id = s.id AND sc.cat_key = i.category' : '')
+       . " LEFT JOIN stall_items si ON si.item_id = i.id AND si.stall_id = s.id WHERE s.id = ? AND s.type = 'food' AND si.item_id IS NULL";
+    try {
+        $q = db()->prepare("SELECT i.id $x"); $q->execute([$stallId]); $ids = $q->fetchAll(PDO::FETCH_COLUMN);
+        foreach (array_chunk($ids, 200) as $c) db()->exec('INSERT IGNORE INTO stall_items (item_id, stall_id, stock) VALUES ' . implode(',', array_map(fn($i) => '(' . (int)$i . ',' . $stallId . ',0)', $c)));
+    } catch (Throwable $e) { error_log('[OMS stall rows] ' . $e->getMessage()); }
+}
+
 /** Barcode system: the items a user can scan and sell in his stall - every active item of his category that has a stall stock row (no sellers / menu needed). Params: [stallId]. */
-function stall_barcode_items_sql(string $extra = '', string $cat = 'nasta'): string {
+function stall_barcode_items_sql(string $extra = '', string $cat = 'nasta', string $order = ' ORDER BY i.name'): string {
     if (!cat_valid($cat)) $cat = 'nasta';
-    return 'SELECT i.id, i.name, i.category, i.price, i.weight, i.pack_charge, ' . (barcode_ready() ? 'i.barcode' : 'NULL') . ' AS barcode, ' . (is_book() && isbn_ready() ? 'i.isbn' : 'NULL') . ' AS isbn, ' . (disc_ready() ? 'i.discount_pct' : '0') . ' AS discount_pct, si.stock, ' . stopped_sql() . ' AS stopped
+    $pr = ctry_price_sql('si.stall_id'); $pk = ctry_price_sql('si.stall_id', 'i', 'pack_charge');
+    return 'SELECT i.id, i.name, i.category, ' . $pr . ' AS price, i.weight, ' . $pk . ' AS pack_charge, ' . (barcode_ready() ? 'i.barcode' : 'NULL') . ' AS barcode, ' . (is_book() && isbn_ready() ? 'i.isbn' : 'NULL') . ' AS isbn, ' . (disc_ready() ? 'i.discount_pct' : '0') . ' AS discount_pct, si.stock, ' . ctry_stop_sql($pr, stopped_sql()) . ' AS stopped
             FROM items i JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
             WHERE i.event_id = ' . (int)ev() . ' AND i.category = \'' . $cat . '\' AND i.is_active = 1 AND i.stock_only = 0
-            AND (' . today_menu_id($cat) . ' > 0 AND EXISTS (SELECT 1 FROM menu_items mi2 WHERE mi2.menu_id = ' . today_menu_id($cat) . ' AND mi2.item_id = i.id))' . $extra . ' ORDER BY i.name';
+            AND (' . today_menu_id($cat) . ' > 0 AND EXISTS (SELECT 1 FROM menu_items mi2 WHERE mi2.menu_id = ' . today_menu_id($cat) . ' AND mi2.item_id = i.id))' . $extra . $order;
 }
 
 

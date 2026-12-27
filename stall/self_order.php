@@ -45,7 +45,7 @@ echo so_tabs('sell', $day);
       <dl class="totals">
         <div><dt><?= e(t('sum.total_qty')) ?></dt><dd id="tQty">0</dd></div>
         <div <?= wt_on() ? '' : 'hidden' ?>><dt><?= e(t('sum.total_weight')) ?></dt><dd id="tWeight">0 g</dd></div>
-        <div class="grand"><dt><?= e(t('sum.total_amount')) ?></dt><dd id="tAmount">₹0.00</dd></div>
+        <div class="grand"><dt><?= e(t('sum.total_amount')) ?></dt><dd id="tAmount"><?= e(money(0)) ?></dd></div>
       </dl>
       <div id="giveBox" class="cp-cards give-box" hidden></div>
     </section>

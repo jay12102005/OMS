@@ -34,7 +34,7 @@ function ps_request(PDO $pdo): array {
 /** whole rupees without decimals, with decimals only when there are paise */
 function ps_money(float $v): string {
     $v = round($v, 2); $d = abs($v - round($v)) < 0.005 ? 0 : 2;
-    return ($v < 0 ? '-' : '') . CURRENCY . number_format(abs($v), $d);
+    return ($v < 0 ? '-' : '') . cur_home() . number_format(abs($v), $d);
 }
 
 /** [ 'stalls' => [id => name], 'dates' => [Y-m-d...], 'rows' => [date => [key => [open, in, out, close]]], 'from', 'to', 'stall', 'capped', 'total' => [open, in, out, close] ]   key 0 = Overall, else the stall id */

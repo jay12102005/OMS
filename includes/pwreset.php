@@ -5,7 +5,7 @@
  * (users.pw_locked = 1): their password never changes. super_admin, stall_admin and cash are never touched.
  * It runs automatically on the first request after the reset time (no cron needed); cron/reset_passwords.php can also run it from a real cron job.
  */
-const RESET_ROLES = ['user', 'seller', 'stock'];
+const RESET_ROLES = ['user', 'seller', 'stock', 'kitchen', 'waiter'];
 
 /** 6 characters: 3 random digits + 3 random UPPERCASE letters in random order (no look-alikes: 0/1/O/I) */
 function gen_password(): string {

@@ -45,7 +45,7 @@ function audit_set_stalls(PDO $pdo, int $userId, array $ids, string $sec): int {
 /** items of a stall with the stock it has now: [id, name, price, category, stock] */
 function audit_items_for_stall(PDO $pdo, array $stall): array {
     $sid = (int)$stall['id'];
-    $q = $pdo->prepare('SELECT i.id, i.name, i.price, i.category, si.stock FROM items i JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
+    $q = $pdo->prepare('SELECT i.id, i.name, ' . ctry_price_sql('si.stall_id') . ' AS price, i.category, si.stock FROM items i JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
         WHERE i.event_id = ? AND i.is_active = 1 AND (i.stock_only = 0 OR i.stall_id = ?) ORDER BY i.name');
     $q->execute([$sid, (int)$stall['event_id'], $sid]);
     $rows = $q->fetchAll();

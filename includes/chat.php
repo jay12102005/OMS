@@ -2,7 +2,7 @@
 /** LIVE CHAT + TECHNICAL PERSON: one chat per stall (WhatsApp style). Stall users, the Technical person of the stall and the Super Admin write in it.
  *  Emergency alarm: any stall user can ring the siren of the Technical person(s) of his stall (the Super Admin gets no siren). */
 
-const CHAT_ROLES = ['stall_admin', 'user', 'seller', 'tech', 'super_admin'];
+const CHAT_ROLES = ['stall_admin', 'user', 'seller', 'kitchen', 'waiter', 'tech', 'super_admin'];
 
 function chat_ready(): bool {
     static $r = null;
@@ -44,7 +44,7 @@ function chat_stalls_for(array $me): array {
     $all = audit_stall_choices(); $out = [];
     if ($me['role'] === 'super_admin') { foreach ($all as $id => $s) $out[$id] = $s['name']; return $out; }
     if ($me['role'] === 'tech') { foreach (tech_stall_ids((int)$me['id']) as $id) if (isset($all[$id])) $out[$id] = $all[$id]['name']; return $out; }
-    if (in_array($me['role'], ['stall_admin', 'user', 'seller'], true) && (int)($me['stall_id'] ?? 0) > 0) {
+    if (in_array($me['role'], ['stall_admin', 'user', 'seller', 'kitchen', 'waiter'], true) && (int)($me['stall_id'] ?? 0) > 0) {
         $q = db()->prepare('SELECT id, name FROM stalls WHERE id = ?'); $q->execute([(int)$me['stall_id']]);
         if ($r = $q->fetch()) $out[(int)$r['id']] = $r['name'];
     }

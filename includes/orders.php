@@ -33,14 +33,14 @@ function seller_day_items(PDO $pdo, int $sellerId, string $day): string {
     $q->execute(array_merge([$sellerId], array_fill(0, substr_count(eff_seller_sql('i.id', '?', 'p.sid'), '?'), $day)));
     return implode(',', array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN))) ?: '0';
 }
-/** Serving > By item: what still has to be given of today's coupons, per item (the same coupons as the Pending list), grouped by category: [['cat','qty','items' => [['name','code','qty','n']]]]; n = coupons */
+/** Serving > Pending: what still has to be given of today's coupons, per item (the same coupons as the Pending list), grouped by category: [['cat','qty','items' => [['name','code','qty']]]] */
 function seller_pending_items(PDO $pdo, int $sellerId): array {
     $ids = seller_day_items($pdo, $sellerId, business_date());
     $own = order_cross_on() ? '' : ' AND o.stall_id = (SELECT us.stall_id FROM users us WHERE us.id = ' . $sellerId . ')';
-    $q = $pdo->prepare('SELECT i.id, i.name, i.category, ' . (barcode_ready() ? 'i.barcode' : 'NULL') . ' AS code, x.qty, x.n FROM (SELECT oi.item_id, SUM(oi.qty - oi.delivered_qty) AS qty, COUNT(DISTINCT oi.order_id) AS n FROM order_items oi JOIN orders o ON o.id = oi.order_id
+    $q = $pdo->prepare('SELECT i.id, i.name, i.category, ' . (barcode_ready() ? 'i.barcode' : 'NULL') . ' AS code, x.qty FROM (SELECT oi.item_id, SUM(oi.qty - oi.delivered_qty) AS qty FROM order_items oi JOIN orders o ON o.id = oi.order_id
         WHERE ' . order_event_sql('o') . suspect_not_order_sql('o') . $own . " AND o.created_at >= ? AND oi.item_id IN ($ids) AND " . (order_items_has_is_open() ? 'oi.is_open = 1' : 'oi.delivered_qty < oi.qty') . ' GROUP BY oi.item_id) x JOIN items i ON i.id = x.item_id ORDER BY x.qty DESC, i.name');
     $q->execute([today_start()]); $out = [];
-    foreach ($q->fetchAll() as $r) { $c = (string)$r['category']; $out[$c] = $out[$c] ?? ['cat' => cat_name($c), 'qty' => 0, 'items' => []]; $out[$c]['qty'] += (int)$r['qty']; $out[$c]['items'][] = ['name' => $r['name'], 'code' => (string)$r['code'], 'qty' => (int)$r['qty'], 'n' => (int)$r['n']]; }
+    foreach ($q->fetchAll() as $r) { $c = (string)$r['category']; $out[$c] = $out[$c] ?? ['cat' => cat_name($c), 'qty' => 0, 'items' => []]; $out[$c]['qty'] += (int)$r['qty']; $out[$c]['items'][] = ['name' => $r['name'], 'code' => (string)$r['code'], 'qty' => (int)$r['qty']]; }
     $s = []; foreach (cat_all() as $c) if (isset($out[$c])) { $s[] = $out[$c]; unset($out[$c]); }
     return array_merge($s, array_values($out));
 }
@@ -148,7 +148,7 @@ function fetch_orders(PDO $pdo, string $where = '1=1', array $params = [], strin
             'id' => (int)$o['id'], 'stall_name' => (string)($stN[(int)$o['stall_id']] ?? ''), 'barcode' => (cat_mode((string)($o['category'] ?? '')) === 'barcode'), 'code' => $vis[(int)($o['group_id'] ?? 0)] ?? $o['order_code'], 'customer' => $o['customer'], 'username' => $o['username'], 'payment' => $o['payment_method'],
             'total_qty' => $sellerId !== null ? $tq : (int)$o['total_qty'], 'total_weight' => $sellerId !== null ? $tw : (float)$o['total_weight'], 'total_amount' => $sellerId !== null ? $ta : (float)$o['total_amount'],
             'group' => (int)($o['group_id'] ?? 0), 'created_at' => $o['created_at'], 'created_label' => fmt_dt(strtotime($o['created_at'])),
-            'refunded' => (float)($o['refund_total'] ?? 0),
+            'refunded' => (float)($o['refund_total'] ?? 0), 'table' => (string)($o['table_no'] ?? ''), 'kitchen' => kt_state($o), 'dine' => !empty($o['bill_id']),
             'status' => !$items ? 'refunded' : ($td === 0 ? 'pending' : ($td >= $tq ? 'delivered' : 'partial')),
             'items' => $items, 'coupons' => $cps[(int)$o['id']] ?? [], 'book' => function_exists('is_book') && is_book(),
         ];

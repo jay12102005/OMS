@@ -95,7 +95,7 @@ function pl_data(PDO $pdo, string $from, string $to, string $mode = 'sales', int
     }
     // the items in BARCODE sequence (natural order: MA2 before MA10; an item without a barcode comes last, by id); the barcode is shown in front of the name
     $bc = function_exists('barcode_ready') && barcode_ready();
-    $itemRows = $pdo->query('SELECT id, name, ' . ($bc ? 'barcode' : "NULL AS barcode") . ', price, cost_price, ' . (pl_actual_ready() ? 'actual_price' : 'NULL AS actual_price') . ', pl_production, pl_sponsor, pl_pred, pl_pred_show, is_active FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0 ORDER BY id')->fetchAll();
+    $itemRows = $pdo->query('SELECT id, name, ' . ($bc ? 'barcode' : "NULL AS barcode") . ', ' . ctry_report_price() . ', cost_price, ' . (pl_actual_ready() ? 'actual_price' : 'NULL AS actual_price') . ', pl_production, pl_sponsor, pl_pred, pl_pred_show, is_active FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0 ORDER BY id')->fetchAll();
     usort($itemRows, function ($x, $y) {
         $bx = trim((string)$x['barcode']); $by = trim((string)$y['barcode']);
         if (($bx === '') !== ($by === '')) return $bx === '' ? 1 : -1;

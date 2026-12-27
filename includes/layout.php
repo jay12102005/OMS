@@ -52,13 +52,18 @@ function nav_for(array $u): array {
                 if (direct_only((int)$u['stall_id'])) $nav[] = ['usercash', 'stall/user_cash.php', t('nav.user_cash')];   // every category OFF: only Stock Order + User Cash (= direct collection)
                 else { array_splice($nav, 2, 0, [['smenu', 'stall/menu.php', t('nav.stall_menu')]]); require_once __DIR__ . '/self_order.php'; if (so_ok((int)$u['stall_id'])) array_splice($nav, 3, 0, [['selforder', 'stall/self_order.php', t('nav.self_order')]]); if (bhet_ready()) $nav[] = ['bhet', 'stall/bhet.php', t('bhet.menu')]; $nav[] = ['usercash', 'stall/user_cash.php', t('nav.user_cash')]; $nav[] = ['users', 'stall/users.php', t('nav.users')]; $nav[] = ['orders', 'stall/orders.php', t('nav.orders_report')]; $nav[] = rfq_nav($u); require_once __DIR__ . '/suspect_refund.php'; if (spr_ok((int)$u['stall_id'])) $nav[] = ['susref', 'stall/suspected_refund.php', '⚠️ ' . t('nav.susp_refund')]; }
             }
+            if (kt_on((int)$u['stall_id']) || dn_bills_open((int)$u['stall_id'])) $nav[] = ['ssettings', 'stall/settings.php', t('nav.settings')];
             return $nav;
         case 'user':
             require_once __DIR__ . '/refund.php';
             $nav = [['order', 'user/index.php', t('nav.place_order')], ['my', 'user/orders.php', t('nav.my_orders')]];
+            $du = dn_unpaid((int)$u['stall_id']); $da = dn_active((int)$u['stall_id']); $db = ['bills', 'user/bills.php', '🧾 ' . t('dn.bills') . ($du ? ' (' . $du . ')' : '')];   // a stall with an Order person: the completed tables; no menu for a normal cashier
+            if ($da && !user_is_barcode((int)$u['id'], (int)$u['stall_id'])) $nav[0] = $db; elseif ($da || $du) array_splice($nav, 1, 0, [$db]);
             if (user_refund_ok((int)$u['id'])) $nav[] = ['refund', 'user/refund.php', t('nav.refund')];   // an online-only order taker has no refund page
             if (suspect_on() && !user_is_barcode((int)$u['id'], (int)$u['stall_id'])) { $sn = suspect_count(db(), $u); $nav[] = ['suspect', 'user/suspected.php', '⚠️ ' . t('nav.suspect') . ($sn ? ' (' . $sn . ')' : '')]; }   // Suspected coupons
             return $nav;
+        case 'waiter': return [['wtables', 'waiter/index.php', t('dn.tables')], ['wcreate', 'waiter/tables.php', t('dn.create')]];
+        case 'kitchen': return [['kitchen', 'kitchen/index.php', t('kt.title')]];
         case 'seller': return [['deliver', 'sales/index.php', t('nav.deliveries')]];
         case 'tech': return [['chat', 'tech/index.php', '💬 ' . t('tc.menu')]];
         case 'auditor': return [['audit', 'auditor/index.php', t('au.menu')], ['auditrep', 'auditor/report.php', t('au.report')]];
@@ -100,8 +105,9 @@ function render_header(string $title, string $active = ''): void {
 <meta name="csrf" content="<?= e(csrf_token()) ?>">
 <title><?= e($title) ?> · <?= e(t('app.name')) ?></title>
 <link rel="stylesheet" href="<?= e(url('assets/style.css')) ?>?v=<?= (int)@filemtime(__DIR__ . '/../assets/style.css') ?>">
-</head>
-<body class="<?= ($u && section_ready() && is_book()) ? 'sec-book' : '' ?>">
+<?php $__ab = ctry_theme($u); if ($__ab): ?><link rel="stylesheet" href="<?= e(url('assets/abroad.css')) ?>?v=<?= (int)@filemtime(__DIR__ . '/../assets/abroad.css') ?>">
+<?php endif; ?></head>
+<body class="<?= ($u && section_ready() && is_book()) ? 'sec-book' : '' ?><?= $__ab ? ' abroad role-' . e($u['role']) : '' ?>">
 <?php if ($u): ?>
 <header class="topbar">
   <?php if ($u && section_ready() && ((($u['role'] === 'super_admin') && sa_sections() === 'both') || (in_array($u['role'], ['cash', 'fund', 'stock'], true) && sa_sections() === 'both' && book_twin_of(ev_base()) > 0))): $__bk = is_book(); $__sw = ['super_admin' => 'super/section.php', 'cash' => 'cash/section.php', 'fund' => 'fund/section.php', 'stock' => 'stock/section.php'][$u['role']]; ?>
@@ -156,6 +162,7 @@ function render_header(string $title, string $active = ''): void {
 <?php if (!empty($u['via_main'])): ?><div class="main-banner">🏛 <?= e(t('ev.viewing', ['name' => ev_name()])) ?> <a href="<?= e(url('main/index.php')) ?>">← <?= e(t('ev.back_main')) ?></a></div><?php endif; ?>
 <?php endif; ?>
 <main class="container">
+<?php if ($u && cur_mixed()): ?><div class="alert alert-info">🌍 <?= e(t('cp.mixed')) ?></div><?php endif; ?>
 <?php $__fl = take_flash(); if ($__fl): ?>
 <div class="flash-float" id="flashFloat" role="status" aria-live="polite">
 <?php foreach ($__fl as [$type, $msg]): ?>
@@ -180,7 +187,7 @@ function render_header(string $title, string $active = ''): void {
  * @param bool     $scanner  whether to load the html5-qrcode library
  */
 function render_footer(array $scripts = [], array $data = [], bool $scanner = false): void {
-    $data['base'] = BASE;
+    $data['base'] = BASE; $data['cur'] = cur_pre(cur_sym()); $data['exact'] = (int)cur_page_country() > 0;   // exact: no rounding to a full rupee in a stall of another country
     ?>
 </main>
 <p class="app-ver">v366 · 2026-12-23</p>

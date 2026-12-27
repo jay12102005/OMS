@@ -114,7 +114,7 @@ function bom_items_page(string $cat): void {
       <label class="field grow"><span><?= e(t('items.f_name')) ?></span><input name="name" required maxlength="150" autocomplete="off" value="<?= e((string)$f['name']) ?>" placeholder="<?= e(t('bom.ph_name')) ?>"></label>
     </div>
     <div class="form-row" style="margin-top:.8rem">
-      <label class="field"><span><?= e(t('pl.f_cost', ['cur' => CURRENCY])) ?></span><input type="number" name="cost_price" min="0" step="0.01" inputmode="decimal" value="<?= e((string)$f['cost_price']) ?>"></label>
+      <label class="field"><span><?= e(t('pl.f_cost', ['cur' => cur_home()])) ?></span><input type="number" name="cost_price" min="0" step="0.01" inputmode="decimal" value="<?= e((string)$f['cost_price']) ?>"></label>
       <label class="field"><span><?= e(t('bom.f_unit')) ?></span><select name="unit" id="bomU"><?= $opts((string)$f['unit'], false) ?></select></label>
       <label class="field"><span><?= e(t('bom.f_alt')) ?></span><select name="alt_unit" id="bomA"><?= $opts((string)$f['alt_unit'], true) ?></select></label>
       <label class="field" id="bomFw" hidden><span id="bomFl"></span><input type="number" name="alt_factor" id="bomF" min="0.0001" step="0.0001" inputmode="decimal" value="<?= e($f['alt_factor'] === null || $f['alt_factor'] === '' ? '' : (is_numeric($f['alt_factor']) ? bom_num($f['alt_factor']) : (string)$f['alt_factor'])) ?>"></label>
@@ -124,7 +124,7 @@ function bom_items_page(string $cat): void {
   </form>
 </section>
 <script>(function(){
-  var T=<?= json_encode(['u' => array_combine(BOM_UNITS, array_map('bom_unit', BOM_UNITS)), 'fac' => t('bom.f_factor'), 'same' => t('bom.note_same'), 'conv' => t('bom.note_conv'), 'cost' => t('bom.note_cost'), 'cur' => CURRENCY], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+  var T=<?= json_encode(['u' => array_combine(BOM_UNITS, array_map('bom_unit', BOM_UNITS)), 'fac' => t('bom.f_factor'), 'same' => t('bom.note_same'), 'conv' => t('bom.note_conv'), 'cost' => t('bom.note_cost'), 'cur' => cur_home()], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
   var f=document.getElementById('bomForm'),u=document.getElementById('bomU'),a=document.getElementById('bomA'),w=document.getElementById('bomFw'),l=document.getElementById('bomFl'),n=document.getElementById('bomF'),note=document.getElementById('bomNote'),c=f.elements.cost_price;
   function fill(s,m){return s.replace(/\{(\w+)\}/g,function(x,k){return m[k]!==undefined?m[k]:x;});}
   function draw(changed){

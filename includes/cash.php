@@ -733,7 +733,8 @@ function render_free_coupons(array $rows): void {
 /** price of one piece after the item discount */
 /** Book: the amount of a whole cart is always full rupees: 120.50 -> 121.00 (.50 and more goes up, less goes down). $lines: the lines of the cart, each with 'unit' (price of one piece), 'q' and 'disc'.
  *  The difference is put on the price of ONE piece (a line of several pieces gives one piece to a line of its own), so the order total, the cash and every report - all made from the lines - show the same rounded amount. */
-function cart_round(array $lines): array {
+function cart_round(array $lines, int $stallId = 0): array {
+    if ($stallId > 0 && ctry_alt($stallId)) return $lines;   // a stall of another country: cents are normal there, nothing is rounded
     $sum = round(array_sum(array_map(fn($L) => $L['q'] * $L['unit'], $lines)), 2); $diff = round(floor($sum + 0.5) - $sum, 2);
     if (abs($diff) < 0.005) return $lines;
     $best = null; $score = -1;   // best: a discounted piece whose own price has paise, alone in its line
@@ -800,7 +801,7 @@ function combos_of(array $menuIds): array {
     $in = implode(',', $menuIds); $out = []; $by = [];
     foreach (db()->query("SELECT id, menu_id, name, discount_pct, pick_count" . (combo_req_ready() ? ', all_required' : ', 0 AS all_required') . (combo_selall_ready() ? ', select_all' : ', 0 AS select_all') . " FROM menu_combos WHERE menu_id IN ($in) ORDER BY menu_id, sort_order, id")->fetchAll() as $c) { $by[(int)$c['id']] = (int)$c['menu_id']; $out[(int)$c['menu_id']][(int)$c['id']] = ['id' => (int)$c['id'], 'name' => $c['name'], 'disc' => (float)$c['discount_pct'], 'pick' => max(2, (int)$c['pick_count']), 'allreq' => (int)$c['all_required'] === 1, 'selall' => (int)$c['select_all'] === 1, 'items' => []]; }
     if ($by) {
-        $q = db()->query('SELECT x.combo_id, x.item_id, i.name, i.price' . (combo_limit_ready() ? ', x.qty_limit' : ', NULL AS qty_limit') . (combo_req_ready() ? ', x.required' : ', 0 AS required') . ' FROM menu_combo_items x JOIN items i ON i.id = x.item_id JOIN menu_combos c ON c.id = x.combo_id LEFT JOIN menu_items mi ON mi.menu_id = c.menu_id AND mi.item_id = x.item_id WHERE x.combo_id IN (' . implode(',', array_keys($by)) . ') ORDER BY x.combo_id' . (combo_seq_ready() ? ', x.sort_order' : '') . ', mi.sort_order, i.name');   // the ticked sequence; a combo saved before section 84 has none: the sequence of the menu
+        $q = db()->query('SELECT x.combo_id, x.item_id, i.name, ' . ctry_price_sql(menu_ctx_stall()) . ' AS price' . (combo_limit_ready() ? ', x.qty_limit' : ', NULL AS qty_limit') . (combo_req_ready() ? ', x.required' : ', 0 AS required') . ' FROM menu_combo_items x JOIN items i ON i.id = x.item_id JOIN menu_combos c ON c.id = x.combo_id LEFT JOIN menu_items mi ON mi.menu_id = c.menu_id AND mi.item_id = x.item_id WHERE x.combo_id IN (' . implode(',', array_keys($by)) . ') ORDER BY x.combo_id' . (combo_seq_ready() ? ', x.sort_order' : '') . ', mi.sort_order, i.name');   // the ticked sequence; a combo saved before section 84 has none: the sequence of the menu
         foreach ($q->fetchAll() as $r) { $m = $by[(int)$r['combo_id']]; $out[$m][(int)$r['combo_id']]['items'][] = ['item_id' => (int)$r['item_id'], 'name' => $r['name'], 'price' => (float)$r['price'], 'limit' => $r['qty_limit'] === null ? null : (int)$r['qty_limit'], 'req' => (int)$r['required'] === 1 || $out[$m][(int)$r['combo_id']]['allreq']]; }   // req = compulsory in this combo (the combo's own tick or the item's tick)
     }
     foreach ($out as $m => $list) $out[$m] = array_values($list);

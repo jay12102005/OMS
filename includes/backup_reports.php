@@ -38,7 +38,7 @@ function bk_fund_tables(PDO $pdo): array {
                 $sum ? [['c' => [t('common.total'), '', (float)$t['pend'], (float)$t['acc'], (float)$t['got'], (float)($t['acc'] - $t['got']), t('fund.tally_n', ['n' => $t['tal'], 'm' => $t['n']])], 'b' => true]] : [])];
         $T[] = ['title' => t('fund.by_date'), 'head' => [t('th.date'), t('fund.admin'), t('fund.pending'), t('fund.given'), t('fund.notes_given'), t('fund.ret_fund'), t('fund.notes_back'), t('fund.status')], 'align' => ['L', 'L', 'R', 'R', 'L', 'R', 'L', 'L'],
             'rows' => array_map(fn($r) => [fmt_date(strtotime($r['d'])), $r['ad']['name'], (float)$r['x']['pend'], (float)$r['x']['acc'], fund_counts_text($r['x']['accn'] ?? []), (float)($r['x']['got'] ?? 0), fund_counts_text($r['x']['gotn'] ?? []), $tn($r['st'])], $det)];
-        if ($nr) $T[] = ['title' => t('fund.notes_summary'), 'head' => [t('fund.note'), t('fund.notes_given'), t('fund.notes_back')], 'align' => ['L', 'R', 'R'], 'rows' => array_map(fn($dn) => [CURRENCY . $dn, (int)$NG[$dn], (int)$NR[$dn]], FUND_DENOMS)];
+        if ($nr) $T[] = ['title' => t('fund.notes_summary'), 'head' => [t('fund.note'), t('fund.notes_given'), t('fund.notes_back')], 'align' => ['L', 'R', 'R'], 'rows' => array_map(fn($dn) => [cur_home() . $dn, (int)$NG[$dn], (int)$NR[$dn]], FUND_DENOMS)];
     }
     if (fund_notes_ready()) {   // the notes the Petty Cash Providers added (Fund Claim)
         $q = $pdo->prepare('SELECT c.*, u.name AS by_name FROM fund_claims c LEFT JOIN users u ON u.id = c.user_id WHERE c.event_id = ? ORDER BY c.id'); $q->execute([$e]); $rows = [];

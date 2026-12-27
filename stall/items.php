@@ -29,13 +29,15 @@ if (!$stallMode && bom_ready() && !isset($_GET['src_json']) && isset(bom_cats()[
 $cat = cat_pick('items', false, true);   // OFF categories can still get items
 $catOn = cat_is_on($cat, $msid);
 $isBc = cat_is_barcode($cat, $msid);   // Barcode system: no sellers, so a menu is only a list of items
-$noSell = $isBc || !$catOn;      // an OFF category has no Serving either: its menu is also only a list of items
+$noServ = $isBc || !$catOn;      // an OFF category has no Serving either: its menu is also only a list of items
 
 $stalls = $pdo->query("SELECT id, name FROM stalls WHERE event_id = " . ev() . " AND type = 'food' AND is_active = 1" . ($stallMode ? ' AND id = ' . $msid : '') . " ORDER BY name")->fetchAll();
 $stalls = array_values(array_filter($stalls, fn($x) => stall_cat_ok((int)$x['id'], $cat)));   // a stall appears here only for the categories ticked for it (Stalls page)
 $sellersBy = [];   // stall id => sellers
 $q = $pdo->query("SELECT id, username, stall_id FROM users WHERE event_id = " . ev() . " AND role = 'seller' AND category = '$cat' AND is_active = 1 AND stall_id IS NOT NULL" . ($stallMode ? ' AND stall_id = ' . $msid : '') . " ORDER BY id");
-foreach ($q->fetchAll() as $s) if (stall_cat_ok((int)$s['stall_id'], $cat)) $sellersBy[(int)$s['stall_id']][] = $s;   // only the stalls this category is ticked for
+$dnStalls = $noServ ? [] : array_column(array_filter($stalls, fn($x) => dn_on((int)$x['id'])), 'name', 'id');   // Order person Yes: such a stall needs no Serving in the menu
+$noSell = $noServ || ($dnStalls && count($dnStalls) === count($stalls));   // nobody needs a Serving: the menu is only a list of items
+foreach ($q->fetchAll() as $s) if (stall_cat_ok((int)$s['stall_id'], $cat) && !isset($dnStalls[(int)$s['stall_id']])) $sellersBy[(int)$s['stall_id']][] = $s;   // only the stalls this category is ticked for
 
 // ---- "Add existing items": the OTHER active events, and the items of one of them (JSON for the popup) ----
 $srcAll = active_events();   // Food: the other Food events; Book: the other Book events (items of a Food event are never offered to a Book event and the other way round)
@@ -76,7 +78,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $own = function (int $id) use ($pdo, $cat): bool { $st = $pdo->prepare('SELECT 1 FROM items WHERE id = ? AND event_id = ? AND stock_only = 0 AND category = ?'); $st->execute([$id, ev(), $cat]); return (bool)$st->fetchColumn(); };
     if ($action === 'save') {
         $name = trim($_POST['name'] ?? '');
-        $price = $_POST['price'] ?? ''; $weight = wt_on() ? ($_POST['weight'] ?? '') : '0';   // Book section: no weight
+        $price = $_POST['price'] ?? '';
+        if (ctry_ready()) { $price = 0; if ($id > 0) { $pq = $pdo->prepare('SELECT price FROM items WHERE id = ? AND event_id = ?'); $pq->execute([$id, ev()]); $price = (float)$pq->fetchColumn(); } }   // the price is typed on Settings > Countries > Define sale price
+        $weight = wt_on() ? ($_POST['weight'] ?? '') : '0';   // Book section: no weight
         $packOn = ($_POST['pack'] ?? '0') === '1'; $packRaw = $_POST['pack_charge'] ?? '';
         $pack = $packOn && is_numeric($packRaw) ? round((float)$packRaw, 2) : 0.0;
         $discRaw = trim((string)($_POST['discount_pct'] ?? '')); $disc = 0.0; $badDisc = false;   // Book stall: discount in percent replaces the packing charge
@@ -117,7 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 if ($id > 0) {
                     if (wt_on()) { require_once __DIR__ . '/../includes/mfg.php'; mfg_pack_weight($pdo, $id, (float)$weight); }
-                    $pdo->prepare('UPDATE items SET name=?, price=?, weight=?, pack_charge=? WHERE id=? AND event_id = ? AND stock_only = 0')->execute([$name, $price, $weight, $pack, $id, ev()]);
+                    $pdo->prepare('UPDATE items SET name=?, ' . (ctry_ready() ? '' : 'price=?, ') . 'weight=?, pack_charge=? WHERE id=? AND event_id = ? AND stock_only = 0')->execute(array_merge([$name], ctry_ready() ? [] : [$price], [$weight, $pack, $id, ev()]));
                     if (is_book() && disc_ready()) $pdo->prepare('UPDATE items SET discount_pct = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([$disc, $id, ev()]);
                     if (pl_ready()) $pdo->prepare('UPDATE items SET cost_price = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([$costRaw === '' ? null : round((float)$costRaw, 2), $id, ev()]);
                     if (pl_ready() && pl_actual_ready()) $pdo->prepare('UPDATE items SET actual_price = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([$actRaw === '' ? null : round((float)$actRaw, 2), $id, ev()]);
@@ -136,7 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (barcode_ready()) $pdo->prepare('UPDATE items SET barcode = ? WHERE id = ?')->execute([$barcode, $id]);
                     if ($hasIsbn && $isbn !== '') $pdo->prepare('UPDATE items SET isbn = ? WHERE id = ?')->execute([$isbn, $id]);
                     if (pred_ready() && $pIn !== '') $pdo->prepare('UPDATE items SET stock_prediction = ? WHERE id = ?')->execute([(int)$pIn, $id]);
-                    flash(t('items.added'));
+                    flash(t('items.added') . (ctry_ready() ? ' ' . t('cp.added_hint') : ''));
                 }
                 $up = $pdo->prepare('INSERT IGNORE INTO stall_items (item_id, stall_id, stock) VALUES (?,?,0)');   // every stall has a stock row; its stock comes only from dispatched stock orders
                 foreach ($stalls as $s) $up->execute([$id, (int)$s['id']]);
@@ -242,6 +246,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($pick as $iid2) {
             if ($noSell) { $mSell[$iid2] = []; continue; }   // Barcode system / OFF category: no sellers / counters
             $m = array_values(array_unique(array_filter(array_map('intval', (array)(($_POST['menu_sellers'] ?? [])[$iid2] ?? [])), fn($x) => isset($allowedSellers[$x]))));
+            if (!$m && $dnStalls) { $mSell[$iid2] = []; continue; }   // only for the stalls with an Order person
             if (!$m) { flash(t('menu.err_sellers', ['name' => $itemNames[$iid2] ?? $iid2]), 'error'); redirect('stall/items.php' . ($mid ? '?menu_edit=' . $mid : '')); }
             foreach ($m as $sellerId) {   // every chosen seller needs a counter (1-20) for this item
                 $c = (int)((($_POST['menu_counters'] ?? [])[$iid2] ?? [])[$sellerId] ?? 0);
@@ -274,8 +279,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($mid > 0 && ($blk = menu_removal_block(menu_group_ids($mid, $cat, $today), $pick))) { flash(t('menu.err_pending', ['name' => $blk[0], 'n' => $blk[1]]), 'error'); redirect('stall/items.php?menu_edit=' . $mid . '#menuBox'); }   // paid packets of a removed item would have nobody to deliver them
         $allSel = []; foreach ($mSell as $l0) foreach ($l0 as $x0) $allSel[] = (int)$x0;
         if ($mid > 0 && !$stallMode) {   // the Super Admin edits a menu: he cannot take over a stall that made its own menu on one of its days
-            foreach (menu_group_ids($mid, $cat, $today) as $g0) { $gd = $pdo->prepare('SELECT menu_date FROM menus WHERE id = ?'); $gd->execute([$g0]); if (($b0 = smk_day_blocked($cat, (string)$gd->fetchColumn(), 0, $noSell, $allSel))) { flash(t($b0[0], $b0[1]), 'error'); redirect('stall/items.php?menu_edit=' . $mid . '#menuBox'); } }
+            foreach (menu_group_ids($mid, $cat, $today) as $g0) { $gd = $pdo->prepare('SELECT menu_date FROM menus WHERE id = ?'); $gd->execute([$g0]); if (($b0 = smk_day_blocked($cat, (string)$gd->fetchColumn(), 0, $noServ, $allSel))) { flash(t($b0[0], $b0[1]), 'error'); redirect('stall/items.php?menu_edit=' . $mid . '#menuBox'); } }
         }
+        foreach ($dnStalls as $ds => $dn0) stall_rows_ensure((int)$ds);   // stock rows (a chosen Serving makes them for the other stalls)
         $pdo->beginTransaction();
         try {
             $cOk = menu_counter_ready();
@@ -295,7 +301,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($dates as $dd) {
                     $ex->execute([ev(), $cat, $dd]);
                     if ($ex->fetchColumn()) { $skipped++; continue; }
-                    if (($b1 = smk_day_blocked($cat, $dd, $msid, $noSell, $allSel))) { $skipped++; if ($blkMsg === '') $blkMsg = t($b1[0], $b1[1]); continue; }   // the other side (Super Admin / stall) already made the menu of that day
+                    if (($b1 = smk_day_blocked($cat, $dd, $msid, $noServ, $allSel))) { $skipped++; if ($blkMsg === '') $blkMsg = t($b1[0], $b1[1]); continue; }   // the other side (Super Admin / stall) already made the menu of that day
                     if (menu_stall_ready()) $pdo->prepare('INSERT INTO menus (event_id, category, stall_id, menu_date) VALUES (?,?,?,?)')->execute([ev(), $cat, $msid, $dd]);
                     else $pdo->prepare('INSERT INTO menus (event_id, category, menu_date) VALUES (?,?,?)')->execute([ev(), $cat, $dd]);
                     $madeIds[] = (int)$pdo->lastInsertId(); $fill($madeIds[count($madeIds) - 1]); $made++;
@@ -354,6 +360,7 @@ if (isset($_GET['menu_edit'])) {
     if ($menuEdit) { $st = $pdo->prepare('SELECT item_id FROM menu_items WHERE menu_id = ? ORDER BY sort_order'); $st->execute([$menuEdit['id']]); $menuOrder = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)); }
 }
 $menuItems = array_values(array_filter($items, fn($i) => (int)$i['is_active'] === 1));
+if ($stallMode && ($cpA = ctry_alt($msid))) { $cpQ = $pdo->prepare('SELECT p.item_id, p.price FROM item_prices p JOIN items i ON i.id = p.item_id WHERE p.country_id = ? AND i.event_id = ?'); $cpQ->execute([$cpA, ev()]); $cpP = $cpQ->fetchAll(PDO::FETCH_KEY_PAIR); foreach ($menuItems as &$mi0) $mi0['price'] = (float)($cpP[(int)$mi0['id']] ?? 0); unset($mi0); }   // his own menu: the prices of his country
 $menus = []; $menuNames = [];
 try {
     $up = $pdo->prepare('SELECT * FROM menus WHERE event_id = ? AND category = ? AND menu_date >= ?' . $mScope . ' ORDER BY menu_date'); $up->execute([ev(), $cat, $today]);
@@ -510,9 +517,9 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
     <?php endif; ?>
     <div class="form-row">
       <label class="field grow"><span><?= e(t('items.f_name')) ?></span><input name="name" required maxlength="150" value="<?= e($edit['name'] ?? '') ?>" placeholder="<?= e(t('items.ph_name')) ?>"></label>
-      <?php if (pl_ready()): ?><label class="field"><span><?= e(t('pl.f_cost', ['cur' => CURRENCY])) ?></span><input type="number" name="cost_price" min="0" step="0.01" inputmode="decimal" value="<?= e($edit['cost_price'] ?? '') ?>"></label><?php endif; ?>
-      <?php if (pl_ready() && pl_actual_ready()): ?><label class="field"><span><?= e(t('pl.f_actual', ['cur' => CURRENCY])) ?></span><input type="number" name="actual_price" min="0" step="0.01" inputmode="decimal" value="<?= e($edit['actual_price'] ?? '') ?>"></label><?php endif; ?>
-      <label class="field"><span><?= e(t('items.f_price', ['cur' => CURRENCY])) ?></span><input type="number" name="price" required min="0" step="0.01" inputmode="decimal" value="<?= e($edit['price'] ?? '') ?>"></label>
+      <?php if (pl_ready()): ?><label class="field"><span><?= e(t('pl.f_cost', ['cur' => cur_home()])) ?></span><input type="number" name="cost_price" min="0" step="0.01" inputmode="decimal" value="<?= e($edit['cost_price'] ?? '') ?>"></label><?php endif; ?>
+      <?php if (pl_ready() && pl_actual_ready()): ?><label class="field"><span><?= e(t('pl.f_actual', ['cur' => cur_home()])) ?></span><input type="number" name="actual_price" min="0" step="0.01" inputmode="decimal" value="<?= e($edit['actual_price'] ?? '') ?>"></label><?php endif; ?>
+      <?php if (!ctry_ready()): ?><label class="field"><span><?= e(t('items.f_price', ['cur' => cur_home()])) ?></span><input type="number" name="price" required min="0" step="0.01" inputmode="decimal" value="<?= e($edit['price'] ?? '') ?>"></label><?php endif; ?>
       <?php if (wt_on()): ?><label class="field"><span><?= e(t('items.f_weight')) ?></span><input type="number" name="weight" required min="0.01" step="0.01" inputmode="decimal" value="<?= (float)($edit['weight'] ?? 0) > 0 ? e($edit['weight']) : '' ?>"></label><?php endif; ?>
     </div>
     <div class="form-row">
@@ -524,7 +531,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
           <option value="0" <?= empty($edit['pack_charge']) || (float)$edit['pack_charge'] <= 0 ? 'selected' : '' ?>><?= e(t('common.no')) ?></option>
           <option value="1" <?= !empty($edit['pack_charge']) && (float)$edit['pack_charge'] > 0 ? 'selected' : '' ?>><?= e(t('common.yes')) ?></option>
         </select></label>
-      <label class="field" id="packAmt" <?= !empty($edit['pack_charge']) && (float)$edit['pack_charge'] > 0 ? '' : 'hidden' ?>><span><?= e(t('items.f_pack_charge', ['cur' => CURRENCY])) ?></span><input type="number" name="pack_charge" min="0" step="0.01" inputmode="decimal" value="<?= !empty($edit['pack_charge']) && (float)$edit['pack_charge'] > 0 ? e($edit['pack_charge']) : '' ?>"></label>
+      <label class="field" id="packAmt" <?= !empty($edit['pack_charge']) && (float)$edit['pack_charge'] > 0 ? '' : 'hidden' ?>><span><?= e(t('items.f_pack_charge', ['cur' => cur_home()])) ?></span><input type="number" name="pack_charge" min="0" step="0.01" inputmode="decimal" value="<?= !empty($edit['pack_charge']) && (float)$edit['pack_charge'] > 0 ? e($edit['pack_charge']) : '' ?>"></label>
     </div>
     <script>(function(){var s=document.getElementById('packSel'),a=document.getElementById('packAmt');s.addEventListener('change',function(){a.hidden=s.value!=='1';var i=a.querySelector('input');i.required=s.value==='1';if(s.value!=='1')i.value='';});})();</script>
         <?php if (carry_ready()): $cf = $edit ? (int)($edit['carry_forward'] ?? 1) : 0; ?>
@@ -543,6 +550,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
     <p class="muted small"><?= e(t('items.godown_note')) ?></p>
     <?php endif; ?>
     <?php if (!$stalls): ?><p class="empty"><?= e(t('items.no_stalls')) ?></p><?php endif; ?>
+    <?php if (ctry_ready()): ?><p class="muted small">🏷️ <?= e(t('cp.items_note')) ?> <a href="<?= e(url('super/sale_price.php')) ?>"><?= e(t('cp.title')) ?></a></p><?php endif; ?>
     <div class="field-actions">
       <button class="btn btn-primary"><?= e($edit ? t('items.btn_update') : t('items.btn_add')) ?></button>
       <?php if ($edit): ?><a class="btn btn-ghost" href="<?= e($self) ?>"><?= e(t('common.cancel')) ?></a><?php endif; ?>
@@ -571,7 +579,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
         <label class="field" id="mdToBox" hidden><span><?= e(t('menu.f_to')) ?></span><input type="date" name="menu_date_to" id="mdTo" min="<?= e($today) ?>" value="<?= e($today) ?>"></label>
       <?php endif; ?>
     </div>
-    <p class="muted small"><?= e(t($isBc ? 'bc.menu_note' : (!$catOn ? 'menu.off_hint' : 'menu.pick_hint'))) ?></p>
+    <p class="muted small"><?= e(t($isBc ? 'bc.menu_note' : (!$catOn ? 'menu.off_hint' : 'menu.pick_hint'))) ?><?php if ($dnStalls): ?><br>🍽 <?= e(t($noSell ? 'dn.menu_note' : 'dn.menu_mix', ['stall' => implode(', ', $dnStalls)])) ?><?php endif; ?></p>
     <?php if (!$menuItems): ?><p class="empty"><?= e(t('menu.no_items')) ?></p><?php endif; ?>
     <?php if ($menus): ?>
     <label class="field"><span><?= e(t('menu.copy_from')) ?></span>
@@ -598,6 +606,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
                 <?php endforeach; ?>
               </div>
             <?php endforeach; ?>
+            <?php foreach ($dnStalls as $dn0): ?><div class="ms-stall"><b><?= e($dn0) ?></b> <span class="muted small">🍽 <?= e(t('dn.no_serving')) ?></span></div><?php endforeach; ?>
             <?php endif; ?>
           </div>
         </div>
@@ -635,9 +644,9 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
       rows().forEach(function(r){
         var id=r.dataset.id,i=order.indexOf(id),c=r.querySelector('.menu-opt input'),l=r.querySelector('.menu-opt');
         c.checked=i>-1; l.classList.toggle('on',i>-1); l.querySelector('.seq').textContent=i>-1?(i+1):'';
-        r.querySelector('.menu-sellers').hidden=i<0;syncCounters(r);
+        r.querySelector('.menu-sellers').hidden=i<0||!r.querySelector('.ms-stall');syncCounters(r);
         var n=0;sellerBoxes(r).forEach(function(b){if(b.checked)n++;});
-        l.querySelector('.menu-sc').textContent=i>-1?(' · '+n):'';
+        l.querySelector('.menu-sc').textContent=i>-1&&sellerBoxes(r).length?(' · '+n):'';
       });
       order.forEach(function(id){var h=document.createElement('input');h.type='hidden';h.name='menu_items[]';h.value=id;hid.appendChild(h);});
     }
@@ -669,7 +678,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
   var T=<?= json_encode(['name' => t('combo.f_name'), 'disc' => t('combo.f_disc'), 'pick' => t('combo.f_pick'), 'rm' => t('combo.remove'), 'quick' => t('combo.quick'), 'notmenu' => t('combo.t_notmenu'), 'other' => t('combo.t_other'), 'cnt' => t('combo.f_count'), 'all' => t('combo.f_all'), 'req' => t('combo.f_req'), 'sel' => t('combo.f_selall'), 'selh' => t('combo.f_selall_hint'), 'yes' => t('common.yes'), 'no' => t('common.no')]) ?>;
   var list=document.getElementById('comboList'),hid=document.getElementById('menuHidden'),n=0;
   function inMenu(){var s={};hid.querySelectorAll('input[name="menu_items[]"]').forEach(function(h){s[h.value]=1;});return s;}
-  function money(v){return '₹'+(Math.round(v*100)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});}
+  function money(v){return <?= json_encode(cur_pre(cur_sym()), JSON_UNESCAPED_UNICODE) ?>+(Math.round(v*100)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});}
   function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
   function sync(){var s=inMenu();
     list.querySelectorAll('.cb-block').forEach(function(b){var all=b.querySelector('.cb-all input'),on=all&&all.checked;
@@ -750,7 +759,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
           <tr><td class="mt-no"><?= $n4 + 1 ?></td><td class="mt-item"><?php if (!empty($itemCodeById[$iid4])): ?><span class="badge b-blue mono"><?= e($itemCodeById[$iid4]) ?></span> <?php endif; ?><b><?= e($itemNameById[$iid4] ?? '') ?></b></td>
           <?php foreach ($stalls as $st): $names = [];
             foreach ($sel as $x) { foreach ($sellersBy[(int)$st['id']] ?? [] as $se) if ((int)$se['id'] === (int)$x) { $cc = (int)($menuCounters[(int)$m['id']][$iid4][(int)$x] ?? 0); $names[] = '<span class="ms-chip">' . e($se['username']) . ($cc ? ' <small>(' . e(t('th.counter')) . ' ' . $cc . ')</small>' : '') . '</span>'; } } ?>
-            <td data-label="<?= e($st['name']) ?>"><span class="ms-list"><?= $names ? implode(' ', $names) : '<span class="muted">—</span>' ?></span></td>
+            <td data-label="<?= e($st['name']) ?>"><span class="ms-list"><?= isset($dnStalls[(int)$st['id']]) ? '<span class="ms-chip">🍽 ' . e(t('role.waiter')) . '</span>' : ($names ? implode(' ', $names) : '<span class="muted">—</span>') ?></span></td>
           <?php endforeach; ?>
           <td data-label="<?= e(t('items.stock_col')) ?>" class="mt-stock td-stack">
             <?php $ps = $per[$iid4] ?? []; if ($stallMode) $ps = array_intersect_key($ps, [$msid => 1]); foreach ($ps as $sid4 => $p4): ?>
@@ -813,6 +822,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
   <?php else: ?>
   <input type="search" id="itemSearch" placeholder="<?= e(t('items.search_ph')) ?>" autocomplete="off" style="max-width:340px;margin:.3rem 0">
   <?php if (dmg_ready()): $dmN = 0; $dmA = 0.0; foreach ($items as $dI) { $dmN += (int)($dI['damage_stock'] ?? 0); $dmA += (int)($dI['damage_stock'] ?? 0) * (float)$dI['price']; } if ($dmN > 0): ?><p class="muted small" style="margin:.2rem 0">💥 <?= e(t('items.damage')) ?>: <b><?= number_format($dmN) ?></b> · <?= e(t('th.amount')) ?>: <b><?= e(money($dmA)) ?></b></p><?php endif; endif; ?>
+  <?php $cpAll = ctry_all(); $cpBy = []; if (count($cpAll) > 1) foreach ($pdo->query('SELECT p.item_id, p.country_id, p.price FROM item_prices p JOIN items i ON i.id = p.item_id WHERE i.event_id = ' . ev())->fetchAll() as $cpR) $cpBy[(int)$cpR['item_id']][(int)$cpR['country_id']] = $cpR['price']; ?>
   <table class="rtable" id="itemTbl">
     <thead><tr><th>#</th><th><?= e(t('th.item')) ?></th><th class="num"><?= e(t('th.price')) ?></th><?php if (wt_on()): ?><th class="num"><?= e(t('th.weight')) ?></th><?php endif; ?><th><?= e(t('th.stalls_stock')) ?></th><?php if (pred_ready()): ?><th class="num"><?= e(t('items.pred')) ?></th><?php endif; ?><th class="num"><?= e(t('items.godown')) ?></th><?php if (dmg_ready()): ?><th class="num"><?= e(t('items.damage')) ?></th><?php endif; ?><th><?= e(t('th.status')) ?></th><th></th></tr></thead>
     <tbody>
@@ -820,7 +830,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
       <tr class="<?= $i['is_active'] ? '' : 'row-off' ?>" data-nm="<?= e(mb_strtolower(trim((string)$i['name']))) ?>" data-bc="<?= e(mb_strtolower(trim((string)($i['barcode'] ?? '')))) ?>" data-isbn="<?= e(mb_strtolower(trim((string)($i['isbn'] ?? '')))) ?>">
         <td data-label="#"><?= $n0 + 1 ?></td>
         <td data-label="<?= e(t('th.item')) ?>"><?php if (!empty($i['barcode'])): ?><span class="badge b-blue mono"><?= e($i['barcode']) ?></span> <?php endif; ?><?php if (is_book() && !empty($i['isbn'])): ?><span class="badge b-green mono" title="ISBN">ISBN <?= e($i['isbn']) ?></span> <?php endif; ?><b><?= e($i['name']) ?></b><?php if (carry_ready()): ?> <span class="badge <?= (int)$i['carry_forward'] ? 'b-green' : 'b-grey' ?>"><?= e(t((int)$i['carry_forward'] ? 'items.carry_yes' : 'items.carry_no')) ?></span><?php endif; ?></td>
-        <td data-label="<?= e(t('th.price')) ?>" class="num"><?= e(money($i['price'])) ?><?php if (is_book() && (float)($i['discount_pct'] ?? 0) > 0): ?><div class="muted small">🏷 −<?= e(rtrim(rtrim(number_format((float)$i['discount_pct'], 2, '.', ''), '0'), '.')) ?>% = <?= e(money(round((float)$i['price'] * (1 - (float)$i['discount_pct'] / 100), 2))) ?></div><?php endif; ?><?php if ((float)$i['pack_charge'] > 0): ?><div class="muted small">📦 +<?= e(money($i['pack_charge'])) ?></div><?php endif; ?></td>
+        <td data-label="<?= e(t('th.price')) ?>" class="num"><?= (float)$i['price'] > 0 || !ctry_ready() ? e(money($i['price'])) : '<span class="badge b-amber">' . e(t('cp.not_set')) . '</span>' ?><?php foreach ($cpAll as $cpC) if (!(int)$cpC['is_default']): $cpV = (float)($cpBy[$iid][(int)$cpC['id']] ?? 0); ?><div class="muted small"><?= e($cpC['name']) ?>: <?= $cpV > 0 ? e(cur_pre($cpC['currency']) . number_format($cpV, 2)) : '–' ?></div><?php endif; ?><?php if (is_book() && (float)($i['discount_pct'] ?? 0) > 0): ?><div class="muted small">🏷 −<?= e(rtrim(rtrim(number_format((float)$i['discount_pct'], 2, '.', ''), '0'), '.')) ?>% = <?= e(money(round((float)$i['price'] * (1 - (float)$i['discount_pct'] / 100), 2))) ?></div><?php endif; ?><?php if ((float)$i['pack_charge'] > 0): ?><div class="muted small">📦 +<?= e(money($i['pack_charge'])) ?></div><?php endif; ?></td>
         <?php if (wt_on()): ?><td data-label="<?= e(t('th.weight')) ?>" class="num"><?= e(weight_fmt($i['weight'])) ?></td><?php endif; ?>
         <td data-label="<?= e(t('th.stalls_stock')) ?>" class="td-stack">
           <?php foreach ($per[$iid] ?? [] as $sid => $p): ?>

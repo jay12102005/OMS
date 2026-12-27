@@ -47,7 +47,7 @@ render_header(t('nav.place_order'), 'order');
       <div id="bcCart" class="cart-lines"></div>
       <dl class="totals">
         <div><dt><?= e(t('sum.total_qty')) ?></dt><dd id="bcQty">0</dd></div>
-        <div class="grand"><dt><?= e(t('sum.total_amount')) ?></dt><dd id="bcAmt">₹0.00</dd></div>
+        <div class="grand"><dt><?= e(t('sum.total_amount')) ?></dt><dd id="bcAmt"><?= e(money(0)) ?></dd></div>
       </dl>
       <div id="giveBox" class="cp-cards give-box" hidden></div>
     </section>
@@ -60,7 +60,7 @@ render_header(t('nav.place_order'), 'order');
     <p id="bcScanMsg" class="muted small center"></p>
     <div class="bc-sheet">   <!-- phone only: the scanned items, as in the summary, under the camera -->
       <div id="bcCart2" class="cart-lines"></div>
-      <dl class="totals"><div><dt><?= e(t('sum.total_qty')) ?></dt><dd id="bcQty2">0</dd></div><div class="grand"><dt><?= e(t('sum.total_amount')) ?></dt><dd id="bcAmt2">₹0.00</dd></div></dl>
+      <dl class="totals"><div><dt><?= e(t('sum.total_qty')) ?></dt><dd id="bcQty2">0</dd></div><div class="grand"><dt><?= e(t('sum.total_amount')) ?></dt><dd id="bcAmt2"><?= e(money(0)) ?></dd></div></dl>
       <button type="button" id="bcNext" class="btn btn-primary btn-lg"><?= e(t('bc.next')) ?></button>
     </div>
   </div>

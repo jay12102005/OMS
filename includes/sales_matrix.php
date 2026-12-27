@@ -207,7 +207,7 @@ function matrix_mix(PDO $pdo, array $m, array $stallIds, string $views, int $ite
     } else { foreach ($m['stalls'] as $s) $slots[] = ['id' => (string)$s['id'], 'name' => $s['name']]; $heads[] = [$m['colhead'] ?? t('common.stall'), count($slots)]; }
     // the rows: everything sold + every item that has open packets, in the order of the sheet
     $items = []; if ($sold) foreach ($m['items'] as $it) $items[(int)$it['id']] = $it;
-    if ($miss = array_diff(array_keys($open), array_keys($items))) foreach ($pdo->query('SELECT id, name, price FROM items WHERE id IN (' . implode(',', array_map('intval', $miss)) . ')')->fetchAll() as $r) $items[(int)$r['id']] = ['id' => (int)$r['id'], 'name' => $r['name'], 'per' => [], 'qty' => 0, 'rate' => (float)$r['price'], 'amt' => 0.0, 'cb' => []];
+    if ($miss = array_diff(array_keys($open), array_keys($items))) foreach ($pdo->query('SELECT id, name, ' . ctry_report_price() . ' FROM items WHERE id IN (' . implode(',', array_map('intval', $miss)) . ')')->fetchAll() as $r) $items[(int)$r['id']] = ['id' => (int)$r['id'], 'name' => $r['name'], 'per' => [], 'qty' => 0, 'rate' => (float)$r['price'], 'amt' => 0.0, 'cb' => []];
     ksort($items); $rows = []; $qty = []; $amt = [];
     foreach ($items as $id => $it) {
         $row = ['name' => $it['name'], 'rate' => (float)$it['rate'], 'c' => [], 'q' => array_fill_keys(array_keys($kinds), 0), 'a' => array_fill_keys(array_keys($kinds), 0.0), 'cb' => $it['cb'] ?? []];
@@ -360,7 +360,7 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
     }
     // every sellable item is a row (also an item that was hidden later but sold in these days)
     $items = [];
-    foreach ($pdo->query('SELECT id, name, price, is_active FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0' . $iCat . ($itemId ? ' AND id = ' . $itemId : '') . ' ORDER BY id')->fetchAll() as $i) {
+    foreach ($pdo->query('SELECT id, name, ' . ctry_report_price() . ', is_active FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0' . $iCat . ($itemId ? ' AND id = ' . $itemId : '') . ' ORDER BY id')->fetchAll() as $i) {
         $id = (int)$i['id'];
         if ((int)$i['is_active'] !== 1 && empty($sold[$id])) continue;
         $per = []; $tq = 0; $ta = 0.0; $sq = 0;

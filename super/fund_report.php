@@ -38,7 +38,7 @@ if ($ex !== '' && $ready) {   // Excel / PDF (print page): same two tables
       ['title' => t('fund.by_date'), 'head' => [t('th.date'), t('fund.admin'), t('fund.pending'), t('fund.given'), t('fund.notes_given'), t('fund.ret_fund'), t('fund.notes_back'), t('fund.status')], 'align' => ['L', 'L', 'R', 'R', 'L', 'R', 'L', 'L'],
        'rows' => array_map(fn($r) => [fmt_date(strtotime($r['d'])), $r['ad']['name'], (float)$r['x']['pend'], (float)$r['x']['acc'], fund_counts_text($r['x']['accn'] ?? []), (float)($r['x']['got'] ?? 0), fund_counts_text($r['x']['gotn'] ?? []), $tn($r['st'])], $det)],
       ['title' => t('fund.notes_summary'), 'head' => [t('fund.note'), t('fund.notes_given'), t('fund.notes_back')], 'align' => ['L', 'R', 'R'],
-       'rows' => array_map(fn($dn) => [CURRENCY . $dn, (int)$NG[$dn], (int)$NR[$dn]], FUND_DENOMS)],
+       'rows' => array_map(fn($dn) => [cur_home() . $dn, (int)$NG[$dn], (int)$NR[$dn]], FUND_DENOMS)],
     ];
     if ($ex === 'xlsx') ir_xlsx_download([mb_substr(t('nav.fund_report'), 0, 31) => $tabs], 'fund-report-' . ($from === $to ? $from : $from . '_to_' . $to) . '.xlsx');
     if ($ex === 'pdf') ir_print_html(t('nav.fund_report'), ir_period($from, $to), $tabs);
@@ -93,7 +93,7 @@ render_header(t('nav.fund_report'), 'fundrep');
 <section class="card">
   <h2><?= e(t('fund.notes_summary')) ?></h2>
   <div class="st-wrap"><table class="rtable"><thead><tr><th><?= e(t('fund.note')) ?></th><th class="num"><?= e(t('fund.notes_given')) ?></th><th class="num"><?= e(t('fund.notes_back')) ?></th></tr></thead><tbody>
-  <?php foreach (FUND_DENOMS as $dn): ?><tr><td data-label="<?= e(t('fund.note')) ?>"><b><?= e(CURRENCY . $dn) ?></b></td><td data-label="<?= e(t('fund.notes_given')) ?>" class="num"><?= (int)$NG[$dn] ?></td><td data-label="<?= e(t('fund.notes_back')) ?>" class="num"><?= (int)$NR[$dn] ?></td></tr><?php endforeach; ?></tbody>
+  <?php foreach (FUND_DENOMS as $dn): ?><tr><td data-label="<?= e(t('fund.note')) ?>"><b><?= e(cur_home() . $dn) ?></b></td><td data-label="<?= e(t('fund.notes_given')) ?>" class="num"><?= (int)$NG[$dn] ?></td><td data-label="<?= e(t('fund.notes_back')) ?>" class="num"><?= (int)$NR[$dn] ?></td></tr><?php endforeach; ?></tbody>
   <tfoot><tr class="grand-row"><td><b><?= e(t('common.total')) ?></b></td><td class="num"><b><?= e(money(fund_counts_total($NG))) ?></b></td><td class="num"><b><?= e(money(fund_counts_total($NR))) ?></b></td></tr></tfoot></table></div>
 </section>
 <?php endif; ?>

@@ -55,7 +55,7 @@ function so_items(PDO $pdo, int $sid, array $cats, string $day, array $only = []
     $x = $only ? ' AND i.id IN (' . implode(',', array_map('intval', $only)) . ')' : '';
     foreach ($cats as $c) {
         $bar = cat_is_barcode($c, $sid);
-        $q = $pdo->prepare($bar ? stall_barcode_items_sql($x, $c) : stall_sale_items_sql($x . SALE_ITEMS_ORDER, $c, true)); $q->execute([$sid]);
+        $q = $pdo->prepare(dn_on($sid) ? dn_items_sql($x, $c) : ($bar ? stall_barcode_items_sql($x, $c) : stall_sale_items_sql($x . SALE_ITEMS_ORDER, $c, true))); $q->execute([$sid]);
         foreach ($q->fetchAll() as $r) { if ($bar) $r['pack_charge'] = 0; $rows[] = $r; }   // the barcode system has no packing charge
     }
     $ds = $old ? so_day_stock($pdo, $sid, array_column($rows, 'id'), $day) : [];
@@ -63,7 +63,7 @@ function so_items(PDO $pdo, int $sid, array $cats, string $day, array $only = []
     foreach ($rows as $r) {
         $id = (int)$r['id']; $st = $old ? (int)($ds[$id] ?? 0) : (int)$r['stock'];
         $out[] = ['id' => $id, 'name' => $r['name'], 'category' => $r['category'], 'price' => (float)$r['price'], 'weight' => (float)$r['weight'], 'pack_charge' => (float)$r['pack_charge'], 'discount_pct' => (float)($r['discount_pct'] ?? 0),
-            'counters' => [], 'stock' => max(0, $st), 'stall_stock' => $old ? $st : (int)($r['stall_stock'] ?? $r['stock']), 'unsold' => $old ? 0 : (int)($r['unsold'] ?? 0), 'stopped' => $old ? 0 : (int)$r['stopped']];
+            'counters' => [], 'stock' => max(0, $st), 'stall_stock' => $old ? $st : (int)($r['stall_stock'] ?? $r['stock']), 'unsold' => $old ? 0 : (int)($r['unsold'] ?? 0), 'stopped' => (int)$r['stopped'] === 2 ? 2 : ($old ? 0 : (int)$r['stopped'])];
     }
     return $out;
 }
@@ -92,7 +92,7 @@ function so_place(PDO $pdo, array $me, int $sid, array $cats, string $day, array
             $db = array_column(so_items($pdo, $sid, $cats, $day, $ids), null, 'id');   // price / weight / stock always from the DB
             if (count($db) !== count($want)) throw new RuntimeException(t('api.unavailable'));
             foreach ($want as $id => $q) {
-                if ($db[$id]['stopped']) throw new RuntimeException(t('api.item_stopped', ['name' => $db[$id]['name']]));
+                if ($db[$id]['stopped']) throw new RuntimeException(ctry_stop_msg($db[$id]));
                 if ($q > $db[$id]['stock']) throw new RuntimeException($db[$id]['stock'] < 1 ? t('api.out_of_stock', ['name' => $db[$id]['name']]) : t('api.only_left', ['name' => $db[$id]['name'], 'n' => $db[$id]['stock']]));
             }
             $combos = []; $split = []; $cwant = [];
@@ -118,7 +118,7 @@ function so_place(PDO $pdo, array $me, int $sid, array $cats, string $day, array
                 foreach ($combos as $gid => $g) { $n = (int)($split[$gid][$id] ?? 0); if ($n < 1) continue; $inAll += $n; $add($id, disc_price($p, (float)$g['disc']), (float)$g['disc'], $g['name'], $n); }
                 if ($q > $inAll) $add($id, disc_price($p, $idisc), $idisc, null, $q - $inAll);
             }
-            if ($book) { $all = []; foreach ($parts as $c => $ls) foreach ($ls as $L) $all[] = $L + ['cat' => (string)$c]; $parts = []; foreach (cart_round($all) as $L) $parts[$L['cat']][] = $L; }   // Book: full rupees
+            if ($book) { $all = []; foreach ($parts as $c => $ls) foreach ($ls as $L) $all[] = $L + ['cat' => (string)$c]; $parts = []; foreach (cart_round($all, $sid) as $L) $parts[$L['cat']][] = $L; }   // Book: full rupees
             if (!ogrp_ready() && count($parts) > 1) $parts = [array_key_first($parts) => array_merge(...array_values($parts))];
             $evc = orders_ev_ready();
             $insO = $pdo->prepare('INSERT INTO orders (order_code, ' . ($evc ? 'event_id, ' : '') . 'stall_id, category, user_id, payment_method, total_qty, total_weight, total_amount' . ($at ? ', created_at' : '') . ') VALUES (?,' . ($evc ? '?,' : '') . '?,?,?,?,?,?,?' . ($at ? ',?' : '') . ')');

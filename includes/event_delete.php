@@ -40,6 +40,10 @@ function evdel_purge_one(int $eid): array {
     if (evb_table_exists('bhet_records')) { $pq = $pdo->prepare("SELECT photo FROM bhet_records WHERE stall_id IN ($S)"); $pq->execute([$eid]); $photos = $pq->fetchAll(PDO::FETCH_COLUMN); }
     if (evb_table_exists('godown_bhet_records')) { $pq = $pdo->prepare('SELECT photo FROM godown_bhet_records WHERE event_id = ?'); $pq->execute([$eid]); $photos = array_merge($photos, $pq->fetchAll(PDO::FETCH_COLUMN)); }
     $steps = [
+        ['dine_lines',        "DELETE x FROM dine_lines x JOIN dine_bills b ON b.id = x.bill_id WHERE b.stall_id IN ($S)"],
+        ['dine_rounds',       "DELETE FROM dine_rounds WHERE stall_id IN ($S)"],
+        ['dine_bills',        "DELETE FROM dine_bills WHERE stall_id IN ($S)"],
+        ['dine_tables',       "DELETE FROM dine_tables WHERE stall_id IN ($S)"],
         ['order_gives',       "DELETE x FROM order_gives x JOIN orders o ON o.id = x.order_id WHERE o.stall_id IN ($S)"],
         ['order_coupons',     "DELETE x FROM order_coupons x JOIN orders o ON o.id = x.order_id WHERE o.stall_id IN ($S)"],
         ['stock_item_use',    "DELETE x FROM stock_item_use x JOIN order_items oi ON oi.id = x.order_item_id JOIN orders o ON o.id = oi.order_id WHERE o.stall_id IN ($S)"],
@@ -105,9 +109,11 @@ function evdel_purge_one(int $eid): array {
         ['recipe_items',      "DELETE x FROM recipe_items x JOIN recipes r ON r.id = x.recipe_id WHERE r.event_id = ?"],
         ['recipes',           "DELETE FROM recipes WHERE event_id = ?"],
         ['bom_items',         "DELETE FROM bom_items WHERE event_id = ?"],
+        ['item_prices',       "DELETE x FROM item_prices x JOIN items i ON i.id = x.item_id WHERE i.event_id = ? OR i.stall_id IN ($S)"],
         ['items',             "DELETE FROM items WHERE event_id = ? OR stall_id IN ($S)"],
         ['users',             "DELETE FROM users WHERE event_id = ? OR stall_id IN ($S)"],
         ['stalls',            "DELETE FROM stalls WHERE event_id = ?"],
+        ['countries',         "DELETE FROM countries WHERE event_id = ?"],
         ['categories',        "DELETE FROM categories WHERE event_id = ?"],
         ['event_rounds',      "DELETE FROM event_rounds WHERE event_id = ?"],
         ['free_coupons',      "DELETE FROM free_coupons WHERE event_id = ?"],

@@ -31,7 +31,7 @@ if (($f = doc_requested()) !== '') {
         $rows[] = [t('common.total'), (int)$byCat[$c]['qty'], '', $fmt($byCat[$c]['amt'])];
         $blocks[] = ['title' => cat_name($c), 'head' => [t('th.item'), t('prd.qty'), t('th.price'), t('th.amount')], 'rows' => $rows, 'align' => ['L', 'R', 'R', 'R']];
     }
-    $blocks[] = ['title' => t('prd.grand'), 'head' => [t('prd.qty'), t('th.amount')], 'rows' => [[(int)$grandQty, CURRENCY . ' ' . $fmt($grand)]], 'align' => ['R', 'R']];
+    $blocks[] = ['title' => t('prd.grand'), 'head' => [t('prd.qty'), t('th.amount')], 'rows' => [[(int)$grandQty, cur_home() . ' ' . $fmt($grand)]], 'align' => ['R', 'R']];
     doc_send($f, t('prd.menu'), '', $blocks, 'prediction-report-' . date('Y-m-d'));
 }
 render_header(t('prd.menu'), 'predrep');
@@ -44,7 +44,7 @@ render_header(t('prd.menu'), 'predrep');
   <p class="muted small"><?= e(t('prd.note')) ?></p>
   <div class="stats">
     <div class="stat"><div class="stat-label"><?= e(t('prd.qty')) ?></div><div class="stat-value"><?= number_format($grandQty) ?></div></div>
-    <div class="stat"><div class="stat-label"><?= e(t('prd.grand')) ?></div><div class="stat-value"><?= e(CURRENCY) ?> <?= e($fmt($grand)) ?></div></div>
+    <div class="stat"><div class="stat-label"><?= e(t('prd.grand')) ?></div><div class="stat-value"><?= e(cur_home()) ?> <?= e($fmt($grand)) ?></div></div>
   </div>
   <?php if ($noPrice > 0): ?><p class="muted small">⚠ <?= e(t('prd.no_price', ['n' => $noPrice])) ?></p><?php endif; ?>
 </section>
@@ -71,7 +71,7 @@ render_header(t('prd.menu'), 'predrep');
 <?php endforeach; ?>
 <section class="card"><h2><?= e(t('prd.grand')) ?></h2>
   <table class="rtable"><tbody><tr><td><b><?= e(t('prd.qty')) ?></b></td><td class="num"><b><?= number_format($grandQty) ?></b></td></tr>
-  <tr><td><b><?= e(t('prd.grand')) ?></b></td><td class="num"><b><?= e(CURRENCY) ?> <?= e($fmt($grand)) ?></b></td></tr></tbody></table>
+  <tr><td><b><?= e(t('prd.grand')) ?></b></td><td class="num"><b><?= e(cur_home()) ?> <?= e($fmt($grand)) ?></b></td></tr></tbody></table>
 </section>
 <?php endif; endif; ?>
 <?php render_footer(); ?>

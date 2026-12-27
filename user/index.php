@@ -6,7 +6,9 @@ require_login(['user']);
 $me = current_user();
 $pdo = db();
 $myCat = user_category((int)$me['id']);
+stall_rows_ensure((int)$me['stall_id']);   // a new stall: its items get their stock rows
 if (user_is_barcode((int)$me['id'], (int)$me['stall_id'])) { require __DIR__ . '/barcode_page.php'; exit; }   // Barcode system: scan the items, take the money, hand over
+if (dn_active((int)$me['stall_id'])) redirect('user/bills.php');   // the stall has an Order person: he takes the orders, the cashier only the money
 $myCats = user_cats_usable((int)$me['id'], (int)$me['stall_id']);   // a cashier can work with several Scan & Delivery categories of his stall: one cart, items of all of them
 $catBlocked = !$myCats;
 if ($myCats) $myCat = $myCats[0];
@@ -50,6 +52,7 @@ render_header(t('nav.place_order'), 'order');
           <label class="pay-opt"><input type="radio" name="payment" value="<?= $pt ?>" <?= $k === 0 ? 'checked' : '' ?>><span><?= e(t('pay.' . $pt)) ?></span></label>
           <?php endforeach; ?>
         </fieldset>
+        <?php if (kt_table((int)$me['stall_id'])): ?><label class="tb-field"><span>🍽 <?= e(t('kt.table')) ?></span><input id="tableNo" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="<?= e(t('kt.table_ph')) ?>"></label><?php endif; ?>
         <div class="summary-actions">
           <button id="btnPlace" class="btn btn-primary btn-lg" disabled><?= e(t('sum.place')) ?></button>
           <button id="btnPrint" class="btn btn-outline btn-lg" disabled><?= e(t('sum.print')) ?></button>
@@ -71,7 +74,7 @@ render_header(t('nav.place_order'), 'order');
       <dl class="totals">
         <div><dt><?= e(t('sum.total_qty')) ?></dt><dd id="tQty">0</dd></div>
         <div <?= wt_on() ? '' : 'hidden' ?>><dt><?= e(t('sum.total_weight')) ?></dt><dd id="tWeight">0 g</dd></div>
-        <div class="grand"><dt><?= e(t('sum.total_amount')) ?></dt><dd id="tAmount">₹0.00</dd></div>
+        <div class="grand"><dt><?= e(t('sum.total_amount')) ?></dt><dd id="tAmount"><?= e(money(0)) ?></dd></div>
       </dl>
       <div id="giveBox" class="cp-cards give-box" hidden></div>
     </section>

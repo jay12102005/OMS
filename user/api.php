@@ -79,7 +79,7 @@ try {
                     $tq += $q; $tw += $q * (float)$db[$id]['weight']; $ta += $q * $unit;
                 };
                 foreach ($want as $id => $q) {
-                    if (!empty($db[$id]['stopped'])) throw new RuntimeException(t('api.item_stopped', ['name' => $db[$id]['name']]));   // the stall admin stopped this item
+                    if (!empty($db[$id]['stopped'])) throw new RuntimeException(ctry_stop_msg($db[$id]));   // the stall admin stopped this item
                     if ($q > (int)$db[$id]['stock']) { $left = (int)$db[$id]['stock']; throw new RuntimeException($left < 1 ? t('api.out_of_stock', ['name' => $db[$id]['name']]) : t('api.only_left', ['name' => $db[$id]['name'], 'n' => $left])); }
                     $price = round((float)$db[$id]['price'], 2);
                     if ($book) {
@@ -89,7 +89,7 @@ try {
                         if ($q - $inAll > 0) $addLine($id, disc_price($price, $idisc), $price, $idisc, null, $q - $inAll);
                     } else $addLine($id, $price, $price, 0.0, null, $q);
                 }
-                if ($book) $lines = cart_round($lines);   // Book: full rupees
+                if ($book) $lines = cart_round($lines, $stallId);   // Book: full rupees
                 // A cart with items of more than one category is split exactly like on the Scan & Delivery page: every category gets its OWN order (every report by category stays exact),
                 // all of them tied together by one group id. The first order keeps the code the customer sees. (Without the group column the whole cart is one order, filed under the first category.)
                 $parts = [];
@@ -142,10 +142,11 @@ try {
     }
 
     if ($action === 'place' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (dn_active($stallId)) throw new RuntimeException(t('api.dn_cashier'));   // an old page is still open: the Order person takes the orders now
         csrf_verify();
         if ($catBlocked) throw new RuntimeException(t('cat.user_blocked'));
         $in  = json_input();
-        $rid = rid_clean($in['rid'] ?? ''); $ridWhat = json_encode([$in['payment'] ?? '', $in['items'] ?? [], $in['combos'] ?? [], $in['give'] ?? [], $in['pack'] ?? []]);
+        $rid = rid_clean($in['rid'] ?? ''); $ridWhat = json_encode([$in['payment'] ?? '', $in['items'] ?? [], $in['combos'] ?? [], $in['give'] ?? [], $in['pack'] ?? []]) . (isset($in['table']) ? '|' . json_encode($in['table']) : '');
         $reply = function (int $oid) use ($pdo): void {   // the order as the page prints it
             $order = fetch_orders($pdo, 'o.id = ?', [$oid])[0];
             if ((int)($order['group'] ?? 0) > 0) {   // one receipt for the customer: the items and the total of all the parts of the cart
@@ -156,6 +157,7 @@ try {
         if ($done = rid_done('place', $rid, $ridWhat)) $reply($done);   // the answer of this same order was lost: give the order that was made, never a second one
         $pay = $in['payment'] ?? '';
         if (!in_array($pay, $allowedPay, true)) throw new RuntimeException(t('api.pick_payment'));
+        $table = kt_table_in($stallId, $in['table'] ?? '');   // the stall works with table numbers: no order without one
         $book = book_sale_on();   // Book stall: item discount, combos and free coupons
 
         // If the same item comes twice, add the quantities
@@ -194,7 +196,7 @@ try {
 
         ksort($need);   // always lock/update in the same order => no deadlocks
         foreach ($need as $id => $q) {
-            if (!empty($db[$id]['stopped'])) throw new RuntimeException(t('api.item_stopped', ['name' => $db[$id]['name']]));   // the stall admin stopped this item
+            if (!empty($db[$id]['stopped'])) throw new RuntimeException(ctry_stop_msg($db[$id]));   // the stall admin stopped this item
             if ($q > (int)$db[$id]['stock']) {
                 $left = (int)$db[$id]['stock'];
                 throw new RuntimeException($left < 1 ? t('api.out_of_stock', ['name' => $db[$id]['name']]) : t('api.only_left', ['name' => $db[$id]['name'], 'n' => $left]));
@@ -219,7 +221,7 @@ try {
             else { $pk = isset($packWant[$id]) ? round((float)$db[$id]['pack_charge'], 2) : 0.0; $addLine($id, round((float)$db[$id]['price'] + $pk, 2), round((float)$db[$id]['price'], 2), 0.0, null, $q, $pk); }
         }
 
-        if ($book) $lines = cart_round($lines);   // Book: full rupees
+        if ($book) $lines = cart_round($lines, $stallId);   // Book: full rupees
 
         $code = (string)($in['code'] ?? '');
         if (!valid_order_code($code) || order_code_exists($pdo, $code)) $code = gen_order_code($pdo);
@@ -237,7 +239,7 @@ try {
                 $pdo->prepare('SELECT item_id FROM stall_items WHERE stall_id = ? AND item_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY item_id FOR UPDATE')->execute(array_merge([$stallId], $ids));
                 $reRows = array_column($saleItems(' AND i.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids), null, 'id'); $avail = array_column($reRows, 'stock', 'id');
                 foreach ($need as $id => $q) {
-                    if (!empty($reRows[$id]['stopped'])) throw new RuntimeException(t('api.item_stopped', ['name' => $db[$id]['name']]));   // stopped while the order was being placed
+                    if (!empty($reRows[$id]['stopped'])) throw new RuntimeException(ctry_stop_msg($reRows[$id]));   // stopped while the order was being placed
                     if ($q > (int)($avail[$id] ?? 0)) throw new RuntimeException(t('api.stock_gone', ['name' => $db[$id]['name']]));
                 }
                 // A cart with items of more than one category is split: every category gets its OWN order (so every report by category stays exact),
@@ -270,6 +272,7 @@ try {
                         }
                     }
                 }
+                kt_new_order($pdo, $stallId, $partIds, $table);   // a stall with a Kitchen person: the coupon goes to the kitchen first
                 if (count($partIds) > 1) $pdo->prepare('UPDATE orders SET group_id = ? WHERE id IN (' . implode(',', array_map('intval', $partIds)) . ')')->execute([$oid]);
                 if ($book) {   // the free coupons given: one row each (name kept on the order, so a later delete/rename of the coupon changes nothing)
                     $act = free_coupons(true); $insC = $pdo->prepare('INSERT INTO order_coupons (order_id, coupon_id, coupon_name, combo_name) VALUES (?,?,?,?)');
