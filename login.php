@@ -13,9 +13,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $evs) {
     // the username is looked up in the active events only; the user belongs to ONE event, so nothing of another event is ever touched
     $st = db()->prepare('SELECT u.*, s.is_active AS stall_active FROM users u JOIN events ev ON ev.id = u.event_id AND ev.is_active = 1 LEFT JOIN stalls s ON s.id = u.stall_id WHERE (u.username = ? OR UPPER(u.username) = ?) AND u.is_active = 1');
     $st->execute([$username, strtoupper($username)]);
-    $hits = []; $lockW = login_lock_wait('user', $username);   // too many wrong passwords for this username (or from this address): wait
+    $hits = []; $stallOff = false; $lockW = login_lock_wait('user', $username);   // too many wrong passwords for this username (or from this address): wait
     if ($lockW <= 0) foreach ($st->fetchAll() as $row) {
-        if (($row['stall_id'] === null || (int)$row['stall_active'] === 1) && (password_verify($pw, $row['password']) || password_verify(strtoupper($pw), $row['password']))) $hits[] = $row;
+        if (!password_verify($pw, $row['password']) && !password_verify(strtoupper($pw), $row['password'])) continue;
+        if ($row['stall_id'] === null || (int)$row['stall_active'] === 1) $hits[] = $row; else $stallOff = true;   // right password, but the stall is switched OFF
     }
     if ($lockW > 0) $error = login_locked_msg($lockW);
     elseif (count($hits) > 1) $error = t('login.dup');   // the same username AND password in two active events: cannot tell which one (the admin must change one)
@@ -35,6 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $evs) {
             redirect(home_for($row['role']));
         }
         if (!$sellerOff) $error = t('cr.off_login');
+    } elseif ($stallOff) { $error = t('stall.off_login');
     } else { $error = t('login.error'); login_fail('user', $username); }
 }
 // the splash (splash.php) is shown on this page the first time in a session; when it ends it is broken into pixels (assets/login-fx.js)

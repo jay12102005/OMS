@@ -8,6 +8,7 @@ const SETTINGS_PAGES = [
     'multi'    => ['super/settings_multi.php',    'set.multi',    '🔁', 'set.multi_desc'],
     'gdr'      => ['super/settings_gdr.php',      'set.gdr',      '↩️', 'set.gdr_desc'],
     'country'  => ['super/settings_country.php',  'set.country',  '🌍', 'set.country_desc'],
+    'excel'    => ['super/settings_excel.php',    'set.excel',    '📊', 'set.excel_desc'],
     'other'    => ['super/settings_other.php',    'set.other',    '🧩', 'set.other_desc'],
 ];
 /** the settings pages of the current section (Book also has Free coupon) */

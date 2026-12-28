@@ -116,8 +116,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'toggle') {
-        $pdo->prepare('UPDATE stalls SET is_active = 1 - is_active WHERE id = ? AND event_id = ?')->execute([(int)($_POST['id'] ?? 0), ev()]);
-        flash(t('stall.toggled'));
+        $sid = (int)($_POST['id'] ?? 0); $on = (string)($_POST['on'] ?? '') === '1' ? 1 : 0;   // the wanted state is sent, so a double click never switches it back. OFF: nobody of the stall can log in, logged-in people are out at their next page
+        $st = $pdo->prepare('SELECT name FROM stalls WHERE id = ? AND event_id = ?'); $st->execute([$sid, ev()]); $nm = $st->fetchColumn();
+        if ($nm === false) flash(t('err.access_denied'), 'error');
+        else { $pdo->prepare('UPDATE stalls SET is_active = ? WHERE id = ? AND event_id = ?')->execute([$on, $sid, ev()]); flash(t($on ? 'stall.now_on' : 'stall.now_off', ['stall' => $nm])); }
     }
     redirect('super/stalls.php');
 }
@@ -155,7 +157,7 @@ render_header(t('nav.stalls'), 'stalls');
     <thead><tr><th><?= e(t('common.stall')) ?></th><th><?= e(t('stall.f_type')) ?></th><th class="num"><?= e(t('role.stall_admin')) ?></th><th class="num"><?= e(t('stall.takers')) ?></th><th class="num"><?= e(t('stall.sellers')) ?></th><th class="num"><?= e(t('th.items')) ?></th><th><?= e(t('th.status')) ?></th><th></th></tr></thead>
     <tbody>
     <?php foreach ($stalls as $s): $q = '?stall=' . (int)$s['id']; ?>
-      <tr class="<?= $s['is_active'] ? '' : 'row-off' ?>">
+      <tr class="stl-row <?= $s['is_active'] ? '' : 'row-off' ?>">
         <td data-label="<?= e(t('common.stall')) ?>"><b><?= e($s['name']) ?></b>
           </td>
         <td data-label="<?= e(t('stall.f_type')) ?>"><span class="badge <?= $s['type'] === 'food' ? 'b-amber' : 'b-blue' ?>"><?= e(stall_type_t($s['type'])) ?></span></td>
@@ -171,8 +173,8 @@ render_header(t('nav.stalls'), 'stalls');
           <?php if (page_can('stallusers')): ?><a class="btn btn-outline btn-sm" href="<?= e(url('stall/users.php' . $q)) ?>"><?= e(t('nav.users')) ?></a><?php endif; ?>
           <?php if (page_can('orders')): ?><a class="btn btn-outline btn-sm" href="<?= e(url('stall/orders.php' . $q)) ?>"><?= e(t('nav.orders_report')) ?></a><?php endif; ?>
           <?php endif; ?>
-          <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$s['id'] ?>">
-            <button class="btn btn-ghost btn-sm"><?= e($s['is_active'] ? t('users.disable') : t('users.enable')) ?></button></form>
+          <form method="post" class="inline stl-sw"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$s['id'] ?>"><input type="hidden" name="on" value="<?= $s['is_active'] ? 0 : 1 ?>">
+            <button class="sw <?= $s['is_active'] ? 'sw-on' : 'sw-off' ?>" onclick="return confirm(<?= e(json_encode(t($s['is_active'] ? 'stall.confirm_off' : 'stall.confirm_on', ['stall' => $s['name']]), JSON_UNESCAPED_UNICODE)) ?>)"><i></i><span><?= e($s['is_active'] ? t('cset.on') : t('cset.off')) ?></span></button></form>
         </td>
       </tr>
       <?php if ($s['type'] === 'food'): ?>

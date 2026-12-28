@@ -139,7 +139,11 @@ function require_login(array $roles, bool $api = false): array {
     // a user of an event that is not active any more is logged out (the main admin can still enter any event)
     if ($u && empty($u['via_main'])) { $er = event_row((int)($u['event_id'] ?? 0)); if (!$er || !(int)$er['is_active']) { unset($_SESSION['user']); $u = null; } }
     // a user switched OFF by an admin (Users page) is logged out at his next click - an old session does not keep working
-    if ($u && empty($u['via_main']) && !empty($u['id'])) { $ia = db()->prepare('SELECT is_active FROM users WHERE id = ?'); $ia->execute([(int)$u['id']]); $iaV = $ia->fetchColumn(); if ($iaV !== false && !(int)$iaV) { unset($_SESSION['user']); $u = null; } }
+    if ($u && empty($u['via_main']) && !empty($u['id'])) {
+        $ia = db()->prepare('SELECT u.is_active, s.is_active AS stall_active FROM users u LEFT JOIN stalls s ON s.id = u.stall_id WHERE u.id = ?'); $ia->execute([(int)$u['id']]); $iaV = $ia->fetch();
+        if ($iaV && !(int)$iaV['is_active']) { unset($_SESSION['user']); $u = null; }
+        elseif ($iaV && $iaV['stall_active'] !== null && !(int)$iaV['stall_active']) { unset($_SESSION['user']); $u = null; if (!$api) flash(t('stall.off_login'), 'error'); }   // the whole stall was switched OFF (Stalls page)
+    }
     if (!$u) {
         if ($api) json_out(['ok' => false, 'error' => t('err.session_expired')], 401);
         redirect('login.php');
