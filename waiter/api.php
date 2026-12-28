@@ -19,7 +19,7 @@ try {
         json_out(['ok' => true, 'tables' => $o]);
     }
     if ($a === 'menu') {
-        $o = []; foreach (dn_items($pdo, $sid) as $r) $o[] = ['id' => (int)$r['id'], 'name' => $r['name'], 'cat' => cat_name((string)$r['category']), 'price' => (float)$r['price'], 'stock' => max(0, (int)$r['stock']), 'stopped' => (int)$r['stopped'], 'spicy' => dn_spicy((string)$r['category'])];
+        $o = []; foreach (dn_items($pdo, $sid) as $r) $o[] = ['id' => (int)$r['id'], 'name' => $r['name'], 'cat' => cat_name((string)$r['category']), 'price' => (float)$r['price'], 'stock' => max(0, (int)$r['stock']), 'stopped' => (int)$r['stopped'], 'spicy' => dn_spicy((string)$r['category'])] + (isset($r['prices']) ? ['prices' => $r['prices']] : []);
         json_out(['ok' => true, 'items' => $o]);
     }
     if ($a === 'table') json_out(['ok' => true, 'bill' => $bill((int)($_GET['id'] ?? 0))]);

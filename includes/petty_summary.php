@@ -99,7 +99,7 @@ function ps_export_handle(PDO $pdo): void {
     require_once __DIR__ . '/report_ir.php'; require_once __DIR__ . '/doc_export.php';
     [$from, $to, $stall, $one] = ps_request($pdo); $D = ps_data($pdo, $from, $to, $stall); $B = ps_blocks($D);
     $sub = ps_dmy($from) . ($from === $to ? '' : ' - ' . ps_dmy($to)) . ' | ' . t('ps.stall') . ': ' . ($stall ? $D['stalls'][$stall] : t('common.all'));
-    $base = 'petty-cash-summary-' . $from . ($from === $to ? '' : '_to_' . $to) . ($stall ? '-stall' : '');
+    $base = 'petty-cash-summary-' . $from . ($from === $to ? '' : '_to_' . $to) . ($stall ? '-stall' . $stall : '');
     if ($f === 'xlsx') ir_xlsx_download([mb_substr(t('ps.title'), 0, 31) => array_map(fn($b) => ['title' => $b['title'], 'head' => $b['head'], 'rows' => $b['rows'], 'align' => $b['align']], $B)], $base . '.xlsx');
     doc_send($f, t('ps.title'), $sub, $B, $base);
 }

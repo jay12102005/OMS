@@ -7,7 +7,7 @@ require_once __DIR__ . '/../includes/stall_menu.php';
 $me = require_login(['super_admin', 'stall_admin']);
 $stallMode = $me['role'] === 'stall_admin';   // Menu permission ON: a stall admin sees only the menu part, for his own stall
 $msid = $stallMode ? (int)$me['stall_id'] : 0;   // menus.stall_id of the menus this page works on (0 = the Super Admin's menus)
-if ($stallMode && !smk_perm_on()) { flash(t('err.access_denied'), 'error'); redirect('stall/menu.php'); }
+if ($stallMode && !smk_can($me)) { flash(t('err.access_denied'), 'error'); redirect('stall/menu.php'); }
 $mScope = menu_stall_ready() ? ' AND stall_id = ' . $msid : '';
 $pdo = db();
 // opening an item / menu for editing switches to its category
@@ -52,7 +52,7 @@ if (isset($_GET['src_json'])) {
     $cats = [];   // the categories of the source event, in its own order
     try { $cq = $pdo->prepare('SELECT cat_key, name FROM categories WHERE event_id = ? ORDER BY sort_order, id'); $cq->execute([$sid]); foreach ($cq->fetchAll() as $r) $cats[$r['cat_key']] = $srcCatName($r['cat_key'], $r['name']); } catch (Throwable $e) { $cats = []; }
     if (!$cats) foreach (CAT_DEFAULTS as $k => $i) $cats[$k] = $srcCatName($k, null);
-    $iq = $pdo->prepare('SELECT id, category, name, ' . (barcode_ready() ? 'barcode' : 'NULL AS barcode') . ', price, weight, pack_charge FROM items WHERE event_id = ? AND stock_only = 0 AND is_active = 1 ORDER BY name');
+    $iq = $pdo->prepare('SELECT id, category, name, ' . (barcode_ready() ? 'barcode' : 'NULL AS barcode') . ', price, weight, pack_charge FROM items WHERE event_id = ? AND stock_only = 0 AND is_active = 1 ORDER BY ' . code_order_sql(''));
     $iq->execute([$sid]);
     $by = [];
     foreach ($iq->fetchAll() as $r) { if (!isset($cats[$r['category']])) $cats[$r['category']] = $srcCatName($r['category'], null); $by[$r['category']][] = ['id' => (int)$r['id'], 'name' => $r['name'], 'code' => (string)($r['barcode'] ?? ''), 'price' => money($r['price']), 'pack' => (float)$r['pack_charge'] > 0]; }
@@ -140,8 +140,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (barcode_ready()) $pdo->prepare('UPDATE items SET barcode = ? WHERE id = ?')->execute([$barcode, $id]);
                     if ($hasIsbn && $isbn !== '') $pdo->prepare('UPDATE items SET isbn = ? WHERE id = ?')->execute([$isbn, $id]);
                     if (pred_ready() && $pIn !== '') $pdo->prepare('UPDATE items SET stock_prediction = ? WHERE id = ?')->execute([(int)$pIn, $id]);
-                    flash(t('items.added') . (ctry_ready() ? ' ' . t('cp.added_hint') : ''));
+                    flash(t('items.added') . (ctry_ready() ? ' ' . t(mp_ready() && !empty($_POST['multi_price']) ? 'mp.added_hint' : 'cp.added_hint') : ''));
                 }
+                if (mp_ready()) $pdo->prepare('UPDATE items SET multi_price = ? WHERE id = ? AND event_id = ?')->execute([empty($_POST['multi_price']) ? 0 : 1, $id, ev()]);
                 $up = $pdo->prepare('INSERT IGNORE INTO stall_items (item_id, stall_id, stock) VALUES (?,?,0)');   // every stall has a stock row; its stock comes only from dispatched stock orders
                 foreach ($stalls as $s) $up->execute([$id, (int)$s['id']]);
                 if ($wasEdit) {   // EDIT: the number written is the new godown stock (100 -> 50 written = 50); an empty box or an unchanged number leaves the stock as it is
@@ -152,9 +153,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($gOnce && $gIn !== '' && preg_match('/^-?\d{1,9}$/', $gWas) && (int)$gIn !== (int)$gWas) {
                         $cur = $pdo->prepare('SELECT warehouse_stock FROM items WHERE id = ? AND event_id = ? AND stock_only = 0 FOR UPDATE'); $cur->execute([$id, ev()]); $was = (int)$cur->fetchColumn();
                         $gNew = max(0, $was + (int)$gIn - (int)$gWas);
-                        if ($was !== $gNew) { $pdo->prepare('UPDATE items SET warehouse_stock = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([$gNew, $id, ev()]); require_once __DIR__ . '/../includes/mfg.php'; mfg_pack_stock($pdo, $id, $gNew - $was); $stockMsg = t('items.stock_set', ['new' => number_format($gNew), 'old' => number_format($was)]); }
+                        if ($was !== $gNew) { $pdo->prepare('UPDATE items SET warehouse_stock = ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([$gNew, $id, ev()]); wh_log($pdo, $id, $gNew - $was, 'in'); require_once __DIR__ . '/../includes/mfg.php'; mfg_pack_stock($pdo, $id, $gNew - $was); $stockMsg = t('items.stock_set', ['new' => number_format($gNew), 'old' => number_format($was)]); }
                     }
-                } elseif ($gIn !== '' && (int)$gIn > 0) $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([(int)$gIn, $id, ev()]);   // NEW item: its first godown stock
+                } elseif ($gIn !== '' && (int)$gIn > 0) { $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ? AND stock_only = 0')->execute([(int)$gIn, $id, ev()]); wh_log($pdo, $id, (int)$gIn, 'in'); }   // NEW item: its first godown stock
                 $pdo->commit(); if ($stockMsg !== '') flash($stockMsg);
             } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); error_log('[OMS items] ' . $e->getMessage()); flash(t('api.server'), 'error'); }
         }
@@ -165,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$srcOk($srcId)) flash(t('items.copy_err_event'), 'error');
         elseif (!$pick) flash(t('items.copy_err_none'), 'error');
         else {
-            $rq = $pdo->prepare('SELECT * FROM items WHERE event_id = ? AND stock_only = 0 AND is_active = 1 AND id IN (' . implode(',', array_fill(0, count($pick), '?')) . ') ORDER BY name');   // only items of THAT event
+            $rq = $pdo->prepare('SELECT * FROM items WHERE event_id = ? AND stock_only = 0 AND is_active = 1 AND id IN (' . implode(',', array_fill(0, count($pick), '?')) . ') ORDER BY ' . code_order_sql(''));   // only items of THAT event
             $rq->execute(array_merge([$srcId], $pick)); $rows = $rq->fetchAll();
             $have = [];   // items already in this event, per category: the SAME NAME *and* the same item number (barcode). The same name with another number is another pack size / price (e.g. "Sev" 250 g and 500 g) and is copied.
             foreach ($pdo->query('SELECT category, name' . (barcode_ready() ? ', barcode' : ", '' AS barcode") . ' FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0')->fetchAll() as $r) $have[$r['category']][mb_strtolower(trim($r['name'])) . '|' . mb_strtolower(trim((string)($r['barcode'] ?? '')))] = true;
@@ -192,7 +193,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($isb !== '' && (isset($codes[mb_strtolower($isb)]) || strcasecmp($isb, $bc) === 0)) $isb = '';   // this ISBN is already used here: the item is still copied, without it
                     if ($cpIsbn) $v[] = $isb === '' ? null : $isb;
                     if (carry_ready()) $v[] = (int)($r['carry_forward'] ?? 1);
-                    $ins->execute($v); $nid = (int)$pdo->lastInsertId();   // a NEW item with its own id: no link to the source item (godown stock starts at 0)
+                    $ins->execute($v); $nid = (int)$pdo->lastInsertId();
+                    if (mp_ready() && !empty($r['multi_price'])) { $pdo->prepare('UPDATE items SET multi_price = 1 WHERE id = ?')->execute([$nid]); $pdo->prepare('INSERT INTO item_multi_prices (item_id, country_id, price, sort_order) SELECT ?, 0, price, sort_order FROM item_multi_prices WHERE item_id = ? AND country_id = 0')->execute([$nid, (int)$r['id']]); }   // its other prices too   // a NEW item with its own id: no link to the source item (godown stock starts at 0)
                     if (!isset($stallsFor[$tc])) $stallsFor[$tc] = array_values(array_filter($allStalls, fn($sid3) => stall_cat_ok((int)$sid3, $tc)));
                     foreach ($stallsFor[$tc] as $sid3) $rowIns->execute([$nid, (int)$sid3]);
                     $have[$tc][$nk] = true; if ($bc !== '') $codes[mb_strtolower($bc)] = true; if ($isb !== '') $codes[mb_strtolower($isb)] = true;
@@ -215,7 +217,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $add = $_POST['add'] ?? '';
         if (!preg_match('/^\d{1,7}$/', (string)$add) || (int)$add < 1) flash(t('items.err_restock'), 'error');
         elseif (!$own($id)) flash(t('err.access_denied'), 'error');
-        else { $pdo->beginTransaction(); $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ?')->execute([(int)$add, $id, ev()]); require_once __DIR__ . '/../includes/mfg.php'; mfg_pack_stock($pdo, $id, (int)$add); $pdo->commit(); flash(t('items.restocked', ['n' => (int)$add])); }
+        else { $pdo->beginTransaction(); $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ?')->execute([(int)$add, $id, ev()]); wh_log($pdo, $id, (int)$add, 'in'); require_once __DIR__ . '/../includes/mfg.php'; mfg_pack_stock($pdo, $id, (int)$add); $pdo->commit(); flash(t('items.restocked', ['n' => (int)$add])); }
     } elseif ($action === 'menu_save') {
         $mid = (int)($_POST['menu_id'] ?? 0);
         $today = business_date();
@@ -339,7 +341,7 @@ if (isset($_GET['edit'])) {
         $st = $pdo->prepare('SELECT stall_id, stock FROM stall_items WHERE item_id = ?'); $st->execute([$edit['id']]); $editStock = array_column($st->fetchAll(), 'stock', 'stall_id');
     }
 }
-$items = $pdo->query('SELECT * FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0 AND category = \'' . $cat . '\' ORDER BY is_active DESC, name')->fetchAll();
+$items = $pdo->query('SELECT * FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0 AND category = \'' . $cat . '\' ORDER BY is_active DESC, ' . code_order_sql(''))->fetchAll();
 $predById = array_filter(array_column($items, 'stock_prediction', 'id'), fn($v) => $v !== null); $dmgById = array_column($items, 'damage_stock', 'id'); $whById = array_column($items, 'warehouse_stock', 'id'); $itemCodeById = array_column($items, 'barcode', 'id');
 // per item and stall: stock + the sellers of that stall who get the item
 $per = [];
@@ -550,6 +552,8 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
     <p class="muted small"><?= e(t('items.godown_note')) ?></p>
     <?php endif; ?>
     <?php if (!$stalls): ?><p class="empty"><?= e(t('items.no_stalls')) ?></p><?php endif; ?>
+    <?php if (mp_ready()): ?><label class="chk mp-chk"><input type="checkbox" name="multi_price" value="1" <?= $edit && !empty($edit['multi_price']) ? 'checked' : '' ?>> <b><?= e(t('mp.tick')) ?></b></label>
+    <p class="muted small"><?= e(t('mp.tick_note')) ?></p><?php endif; ?>
     <?php if (ctry_ready()): ?><p class="muted small">🏷️ <?= e(t('cp.items_note')) ?> <a href="<?= e(url('super/sale_price.php')) ?>"><?= e(t('cp.title')) ?></a></p><?php endif; ?>
     <div class="field-actions">
       <button class="btn btn-primary"><?= e($edit ? t('items.btn_update') : t('items.btn_add')) ?></button>
@@ -591,7 +595,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
       <?php foreach ($menuItems as $mi): $miId = (int)$mi['id'];
             $chosen = ($menuEdit && in_array($miId, $menuOrder, true)) ? ($menuSellers[(int)$menuEdit['id']][$miId] ?? ($defaultSellers[$miId] ?? [])) : []; ?>
         <div class="menu-row" data-id="<?= $miId ?>" data-def="<?= e(implode(',', $defaultSellers[$miId] ?? [])) ?>">
-          <label class="menu-opt" data-id="<?= $miId ?>"><input type="checkbox" value="<?= $miId ?>"><span class="seq"></span><span class="mn"><?= e($mi['name']) ?></span><span class="muted small"><?= e(money($mi['price'])) ?></span><span class="menu-sc muted small"></span></label>
+          <label class="menu-opt" data-id="<?= $miId ?>"><input type="checkbox" value="<?= $miId ?>"><span class="seq"></span><span class="mn"><?= e($mi['name']) ?><?php if (trim((string)($mi['barcode'] ?? '')) !== ''): ?><small class="mn-code"><?= e($mi['barcode']) ?></small><?php endif; ?></span><span class="muted small"><?= e(money($mi['price'])) ?></span><span class="menu-sc muted small"></span></label>
           <div class="menu-sellers" hidden>
             <?php if (!$noSell): ?>
             <span class="muted small"><?= e(t('menu.sellers_for_day')) ?></span>
@@ -830,7 +834,7 @@ render_header($stallMode ? t('smk.title') : t('items.title'), $stallMode ? 'smen
       <tr class="<?= $i['is_active'] ? '' : 'row-off' ?>" data-nm="<?= e(mb_strtolower(trim((string)$i['name']))) ?>" data-bc="<?= e(mb_strtolower(trim((string)($i['barcode'] ?? '')))) ?>" data-isbn="<?= e(mb_strtolower(trim((string)($i['isbn'] ?? '')))) ?>">
         <td data-label="#"><?= $n0 + 1 ?></td>
         <td data-label="<?= e(t('th.item')) ?>"><?php if (!empty($i['barcode'])): ?><span class="badge b-blue mono"><?= e($i['barcode']) ?></span> <?php endif; ?><?php if (is_book() && !empty($i['isbn'])): ?><span class="badge b-green mono" title="ISBN">ISBN <?= e($i['isbn']) ?></span> <?php endif; ?><b><?= e($i['name']) ?></b><?php if (carry_ready()): ?> <span class="badge <?= (int)$i['carry_forward'] ? 'b-green' : 'b-grey' ?>"><?= e(t((int)$i['carry_forward'] ? 'items.carry_yes' : 'items.carry_no')) ?></span><?php endif; ?></td>
-        <td data-label="<?= e(t('th.price')) ?>" class="num"><?= (float)$i['price'] > 0 || !ctry_ready() ? e(money($i['price'])) : '<span class="badge b-amber">' . e(t('cp.not_set')) . '</span>' ?><?php foreach ($cpAll as $cpC) if (!(int)$cpC['is_default']): $cpV = (float)($cpBy[$iid][(int)$cpC['id']] ?? 0); ?><div class="muted small"><?= e($cpC['name']) ?>: <?= $cpV > 0 ? e(cur_pre($cpC['currency']) . number_format($cpV, 2)) : '–' ?></div><?php endif; ?><?php if (is_book() && (float)($i['discount_pct'] ?? 0) > 0): ?><div class="muted small">🏷 −<?= e(rtrim(rtrim(number_format((float)$i['discount_pct'], 2, '.', ''), '0'), '.')) ?>% = <?= e(money(round((float)$i['price'] * (1 - (float)$i['discount_pct'] / 100), 2))) ?></div><?php endif; ?><?php if ((float)$i['pack_charge'] > 0): ?><div class="muted small">📦 +<?= e(money($i['pack_charge'])) ?></div><?php endif; ?></td>
+        <td data-label="<?= e(t('th.price')) ?>" class="num"><?php if (mp_ready() && !empty($i['multi_price'])): ?><span class="badge b-blue"><?= e(t('mp.tick')) ?></span><br><?php endif; ?><?= (float)$i['price'] > 0 || !ctry_ready() ? e(money($i['price']) . mp_more($iid, (float)$i['price'], 0, cur_home())) : '<span class="badge b-amber">' . e(t('cp.not_set')) . '</span>' ?><?php foreach ($cpAll as $cpC) if (!(int)$cpC['is_default']): $cpV = (float)($cpBy[$iid][(int)$cpC['id']] ?? 0); ?><div class="muted small"><?= e($cpC['name']) ?>: <?= $cpV > 0 ? e(cur_pre($cpC['currency']) . number_format($cpV, 2) . mp_more($iid, $cpV, (int)$cpC['id'], (string)$cpC['currency'])) : '–' ?></div><?php endif; ?><?php if (is_book() && (float)($i['discount_pct'] ?? 0) > 0): ?><div class="muted small">🏷 −<?= e(rtrim(rtrim(number_format((float)$i['discount_pct'], 2, '.', ''), '0'), '.')) ?>% = <?= e(money(round((float)$i['price'] * (1 - (float)$i['discount_pct'] / 100), 2))) ?></div><?php endif; ?><?php if ((float)$i['pack_charge'] > 0): ?><div class="muted small">📦 +<?= e(money($i['pack_charge'])) ?></div><?php endif; ?></td>
         <?php if (wt_on()): ?><td data-label="<?= e(t('th.weight')) ?>" class="num"><?= e(weight_fmt($i['weight'])) ?></td><?php endif; ?>
         <td data-label="<?= e(t('th.stalls_stock')) ?>" class="td-stack">
           <?php foreach ($per[$iid] ?? [] as $sid => $p): ?>

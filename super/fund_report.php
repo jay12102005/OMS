@@ -41,7 +41,7 @@ if ($ex !== '' && $ready) {   // Excel / PDF (print page): same two tables
        'rows' => array_map(fn($dn) => [cur_home() . $dn, (int)$NG[$dn], (int)$NR[$dn]], FUND_DENOMS)],
     ];
     if ($ex === 'xlsx') ir_xlsx_download([mb_substr(t('nav.fund_report'), 0, 31) => $tabs], 'fund-report-' . ($from === $to ? $from : $from . '_to_' . $to) . '.xlsx');
-    if ($ex === 'pdf') ir_print_html(t('nav.fund_report'), ir_period($from, $to), $tabs);
+    if ($ex === 'pdf') ir_print_html(t('nav.fund_report'), ir_period($from, $to), $tabs, 'fund-report_' . ($from === $to ? $from : $from . '_to_' . $to));
 }
 $qs = http_build_query(array_filter(['from' => $from, 'to' => $to, 'admin' => $sel ?: ''], fn($v) => $v !== ''));
 render_header(t('nav.fund_report'), 'fundrep');

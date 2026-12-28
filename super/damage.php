@@ -54,7 +54,7 @@ if ($ready && ($f = doc_requested()) !== '') {   // Word / PDF of the requests o
         'rows' => array_merge(array_map(fn($l) => [$l['item_name'], (int)$l['qty'], (float)$l['unit'], (float)$l['total']], $lines[$o['id']] ?? []),
             [['c' => [t('common.total'), array_sum(array_map(fn($l) => (int)$l['qty'], $lines[$o['id']] ?? [])), '', (float)array_sum(array_column($lines[$o['id']] ?? [], 'total'))], 'b' => true]])];
     if (!$rows) $blocks[] = ['k' => 'text', 'text' => $tab === 'pending' ? t('dmg.none_pending') : t('dmg.none_done')];
-    doc_send($f, t('dmg.menu'), $tab === 'pending' ? t('dmg.tab_pending') : t('dmg.tab_done'), $blocks, 'damage-' . $tab . '-' . date('Y-m-d'));
+    doc_send($f, t('dmg.menu'), $tab === 'pending' ? t('dmg.tab_pending') : t('dmg.tab_done'), $blocks, 'damage-' . $tab . '-' . ($day[0] === 'all' ? 'all-dates' : $day[0]));
 }
 render_header(t('dmg.menu'), 'dmg');
 ?>

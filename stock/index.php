@@ -14,9 +14,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $st = $pdo->prepare('SELECT so.* FROM stock_orders so JOIN stalls s ON s.id = so.stall_id WHERE so.id = ? AND s.event_id = ? FOR UPDATE'); $st->execute([$id, ev()]); $o = $st->fetch();
         if (!$o) flash(t('so.err_nf'), 'error');
         elseif ($o['status'] !== 'pending') flash(t('so.err_done'), 'error');
-        elseif (!empty($_POST['reject'])) {   // the godown cannot send this order: nothing moves, the stall admin sees "Rejected"
+        elseif (!empty($_POST['reject'])) {   // the godown cannot send this order: its packets (taken when the stall admin placed it) go back into the godown stock, the stall admin sees "Rejected"
             if (!so_reject_ready()) throw new RuntimeException(t('api.server'));
             $pdo->prepare("UPDATE stock_orders SET status = 'rejected', dispatched_by = ?, dispatched_at = NOW() WHERE id = ? AND status = 'pending'")->execute([$me['id'], $id]);
+            $li = $pdo->prepare('SELECT item_id, SUM(qty) q FROM stock_order_items WHERE stock_order_id = ? AND item_id IS NOT NULL GROUP BY item_id ORDER BY item_id'); $li->execute([$id]); $give = $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ?');
+            foreach ($li->fetchAll() as $l) if ((int)$l['q'] > 0) { $give->execute([(int)$l['q'], (int)$l['item_id']]); if ($give->rowCount()) wh_log($pdo, (int)$l['item_id'], -(int)$l['q'], 'out'); }
             flash(t('so.rejected', ['id' => seq_no('stock_orders', $id)]));
         } else {
             // the stock manager may change the quantity of each line before dispatch; the difference is taken from / given back to the godown
@@ -43,6 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new RuntimeException($left < 1 ? t('so.err_wh_none', ['name' => $l['item_name']]) : t('so.err_wh_only', ['name' => $l['item_name'], 'n' => $left]));
                     }
                 } elseif ($d < 0) $give->execute([-$d, (int)$l['item_id']]);
+                wh_log($pdo, (int)$l['item_id'], $d, 'out');   // the order itself was written when the stall admin placed it: only the difference
                 if ($d !== 0) { $hasReq ? $setq->execute([$new, $old, (int)$l['id']]) : $setq->execute([$new, (int)$l['id']]); }
                 if ($new > 0) $up->execute([(int)$l['item_id'], (int)$o['stall_id'], $new]);
                 if ($new > 0 && spf_ready()) {   // the stall gets this stock FOR the items the stall admin named (scaled when the quantity was changed)
@@ -65,20 +68,20 @@ $dayE = day_pick(); $parE = [ev()]; $dwE = day_sql('so.created_at', $dayE, $parE
 if (($_GET['export'] ?? '') === 'pdf') {   // all pending orders as simple tables (browser print page = PDF, every language works)
     $q = $pdo->prepare("SELECT so.id, so.created_at, s.name stall_name, u.name by_name, soi.item_id, soi.item_name, soi.qty, COALESCE(it.warehouse_stock, 0) wh
         FROM stock_orders so JOIN stalls s ON s.id = so.stall_id JOIN users u ON u.id = so.created_by JOIN stock_order_items soi ON soi.stock_order_id = so.id LEFT JOIN items it ON it.id = soi.item_id
-        WHERE s.event_id = ? AND so.status = 'pending'" . $dwE . " ORDER BY so.id, soi.item_id, soi.id");
+        WHERE s.event_id = ? AND so.status = 'pending'" . $dwE . " ORDER BY so.id, " . code_order_sql('it.') . ', soi.id');
     $q->execute($parE); $rowsP = []; $tot = []; $seen = []; $orderCount = 0;
     foreach ($q->fetchAll() as $r) {
         $first = !isset($seen[$r['id']]); $seen[$r['id']] = true; if ($first) $orderCount++;
         $rowsP[] = [$first ? '#' . seq_no('stock_orders', (int)$r['id']) : '', $first ? $r['stall_name'] : '', $first ? $r['by_name'] . ' · ' . fmt_dt(strtotime($r['created_at'])) : '', (string)$r['item_name'], (int)$r['qty']];
-        $k = (int)$r['item_id'] . '|' . $r['item_name']; $tot[$k] = ['n' => (string)$r['item_name'], 'q' => ($tot[$k]['q'] ?? 0) + (int)$r['qty'], 'wh' => (int)$r['wh']];
+        $k = (int)$r['item_id'] . '|' . $r['item_name']; $tot[$k] = ['id' => (int)$r['item_id'], 'n' => (string)$r['item_name'], 'q' => ($tot[$k]['q'] ?? 0) + (int)$r['qty'], 'wh' => (int)$r['wh']];
     }
-    usort($tot, fn($a, $b) => strcasecmp($a['n'], $b['n']));
+    $tot = by_code(array_values($tot), 'id');
     $rowsT = array_map(fn($x) => [$x['n'], (int)$x['q'], (int)$x['wh'], $x['wh'] >= $x['q'] ? t('so.pdf_ok') : t('so.pdf_short', ['n' => $x['q'] - $x['wh']])], $tot);
     if ($rowsT) $rowsT[] = ['c' => [t('common.total'), (int)array_sum(array_column($tot, 'q')), '', ''], 'b' => true];
     ir_print_html(t('nav.stock_orders') . ' - ' . t('so.tab_pending'), t('so.pdf_count', ['n' => $orderCount]), [
         ['title' => t('so.tab_pending'), 'head' => [t('so.pdf_order'), t('common.stall'), t('so.pdf_by'), t('th.item'), t('th.qty')], 'align' => ['L', 'L', 'L', 'L', 'R'], 'rows' => $rowsP],
         ['title' => t('so.pdf_item_total'), 'head' => [t('th.item'), t('th.qty'), t('so.pdf_godown'), t('so.pdf_status')], 'align' => ['L', 'R', 'R', 'L'], 'rows' => $rowsT],
-    ]);
+    ], 'pending-stock-orders_' . business_date());
 }
 $day = day_pick(); $par = [ev()]; $dw = day_sql($tab === 'pending' ? 'so.created_at' : 'COALESCE(so.dispatched_at, so.created_at)', $day, $par);   // both tabs follow the picked date (default: today)
 $st = $pdo->prepare('SELECT so.*, s.name AS stall_name, s.type, u.name AS by_name, d.name AS disp_name FROM stock_orders so JOIN stalls s ON s.id = so.stall_id JOIN users u ON u.id = so.created_by
@@ -89,7 +92,7 @@ if ($orders) {
     $ids = array_column($orders, 'id');
     $q = $pdo->prepare('SELECT soi.*, COALESCE(si.stock, 0) AS cur_stock, COALESCE(it.warehouse_stock, 0) AS wh_stock FROM stock_order_items soi JOIN stock_orders so ON so.id = soi.stock_order_id LEFT JOIN stall_items si ON si.item_id = soi.item_id AND si.stall_id = so.stall_id LEFT JOIN items it ON it.id = soi.item_id WHERE soi.stock_order_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY soi.id');
     $q->execute($ids);
-    foreach ($q->fetchAll() as $r) $lines[$r['stock_order_id']][] = $r;
+    foreach (by_code($q->fetchAll()) as $r) $lines[$r['stock_order_id']][] = $r;
     $forBy = so_for_map(array_map(fn($l) => (int)$l['id'], array_merge([], ...array_values($lines))));
 }
 render_header(t('nav.stock_orders'), 'stockq');

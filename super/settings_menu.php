@@ -4,7 +4,8 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/layout.php';
 require_once __DIR__ . '/../includes/settings_ui.php';
 require_login(['super_admin']);
-$ready = app_settings_ready();
+$ready = app_settings_ready(); $to = '';
+$stalls = db()->query('SELECT id, name FROM stalls WHERE event_id = ' . ev() . " AND type = 'food' ORDER BY name")->fetchAll(); $stallIds = array_map('intval', array_column($stalls, 'id'));
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
     $h = $_POST['hour'] ?? '';
@@ -14,6 +15,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'perm_toggle') {   // Menu permission ON / OFF (stall admin makes the menu of his stall)
         if (!$ready) flash(t('cset.err_sql'), 'error');
         else { $was = smk_perm_on(); setting_set('stall_menu_perm', $was ? '0' : '1'); flash(t($was ? 'smk.perm_now_off' : 'smk.perm_now_on')); }
+        $to = '#perm';
+    } elseif (($_POST['action'] ?? '') === 'perm_stalls') {   // the stalls that may make their own menu
+        if (!$ready) flash(t('cset.err_sql'), 'error');
+        elseif (smk_perm_on()) { setting_ids_set('stall_menu_stalls', array_intersect($stallIds, array_map('intval', (array)($_POST['stalls'] ?? [])))); flash(t('cset.saved')); }
+        $to = '#perm';
+    } elseif (($_POST['action'] ?? '') === 'susp_stalls') {   // the stalls whose Coupon Cashiers see the suspected coupons of all stalls
+        if (!$ready || !suspect_ready()) flash(t('cset.err_sql'), 'error');
+        elseif (suspect_on() && suspect_all()) { setting_ids_set('suspect_stalls', array_intersect($stallIds, array_map('intval', (array)($_POST['stalls'] ?? [])))); flash(t('cset.saved')); }
+        $to = '#suspwho';
     } elseif (($_POST['action'] ?? '') === 'susp_early_save') {   // suspected N minutes before the godown return time
         $em = trim((string)($_POST['em'] ?? ''));
         if (!$ready || !suspect_ready()) flash(t('cset.err_sql'), 'error');
@@ -22,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'susp_toggle' || ($_POST['action'] ?? '') === 'susp_scope' || ($_POST['action'] ?? '') === 'susp_save') {   // Suspected coupons
         if (!$ready || !suspect_ready()) flash(t('cset.err_sql'), 'error');
         elseif ($_POST['action'] === 'susp_toggle') { $was = suspect_on(); setting_set('suspect_on', $was ? '0' : '1'); flash(t($was ? 'susp.now_off' : 'susp.now_on')); }
-        elseif ($_POST['action'] === 'susp_scope') { setting_set('suspect_all', suspect_all() ? '0' : '1'); flash(t('susp.scope_saved')); }
+        elseif ($_POST['action'] === 'susp_scope') { setting_set('suspect_all', suspect_all() ? '0' : '1'); flash(t('susp.scope_saved')); $to = '#suspwho'; }
         else {
             $hh = trim((string)($_POST['sh'] ?? '')); $mm = trim((string)($_POST['sm'] ?? ''));
             if (!ctype_digit($hh) || !ctype_digit($mm) || (int)$mm > 59 || (int)$hh > 72 || (int)$hh * 60 + (int)$mm < 1) flash(t('susp.err_time'), 'error');
@@ -31,7 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!$ready) flash(t('cset.err_sql'), 'error');
     elseif (!ctype_digit((string)$h) || (int)$h > 23) flash(t('cset.err_time'), 'error');
     else { setting_set('day_rollover_hour', (string)(int)$h); flash(t('mnt.saved')); }
-    redirect('super/settings_menu.php');
+    redirect('super/settings_menu.php' . $to);
 }
 render_header(t('set.menu'), 'settings');
 settings_tabs('menu');
@@ -52,10 +62,17 @@ $H = DAY_ROLLOVER_HOUR; $menuNow = date('Y-m-d', now_ts() - $H * 3600);
     <div class="field-actions"><button class="btn btn-primary" <?= $ready ? '' : 'disabled' ?>><?= e(t('common.save')) ?></button></div>
   </form>
   <?php $pOn = smk_perm_on(); ?>
-  <h3 class="mnt-perm-h"><?= e(t('smk.perm_title')) ?></h3>
+  <h3 class="mnt-perm-h" id="perm"><?= e(t('smk.perm_title')) ?></h3>
   <form method="post" class="inline-form"><?= csrf_field() ?><input type="hidden" name="action" value="perm_toggle">
     <button class="sw <?= $pOn ? 'sw-on' : 'sw-off' ?>" <?= $ready ? '' : 'disabled' ?> onclick="return confirm(<?= e(json_encode(t($pOn ? 'smk.perm_confirm_off' : 'smk.perm_confirm_on'), JSON_UNESCAPED_UNICODE)) ?>)"><i></i><span><?= e($pOn ? t('cset.on') : t('cset.off')) ?></span></button></form>
   <p class="muted small"><?= e(t($pOn ? 'smk.perm_on_note' : 'smk.perm_off_note')) ?></p>
+  <?php if ($pOn): $pSel = setting_ids_get('stall_menu_stalls') ?? $stallIds; ?>
+  <form method="post" class="pick-box"><?= csrf_field() ?><input type="hidden" name="action" value="perm_stalls">
+    <b><?= e(t('smk.perm_pick')) ?></b>
+    <div class="pick-row"><?php foreach ($stalls as $s): ?><label class="gdr-cat"><input type="checkbox" name="stalls[]" value="<?= (int)$s['id'] ?>" <?= in_array((int)$s['id'], $pSel, true) ? 'checked' : '' ?>> <?= e($s['name']) ?></label><?php endforeach; ?></div>
+    <button class="btn btn-primary"><?= e(t('common.save')) ?></button>
+  </form>
+  <?php endif; ?>
   <p class="muted small">🕒 <?= e(t('mnt.now', ['time' => day_start_label(), 'date' => fmt_date(strtotime($menuNow))])) ?></p>
   <div class="alert alert-info"><?= e(t('mnt.warn')) ?></div>
 </section>
@@ -85,10 +102,17 @@ $H = DAY_ROLLOVER_HOUR; $menuNow = date('Y-m-d', now_ts() - $H * 3600);
     <label class="field"><span><?= e(t('susp.early_min')) ?></span><input type="number" name="em" min="0" max="720" value="<?= suspect_early_min() ?>" inputmode="numeric"></label>
     <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.save')) ?></button></div>
   </form>
-  <h3 class="mnt-perm-h"><?= e(t('susp.scope_title')) ?></h3>
+  <h3 class="mnt-perm-h" id="suspwho"><?= e(t('susp.scope_title')) ?></h3>
   <form method="post" class="inline-form"><?= csrf_field() ?><input type="hidden" name="action" value="susp_scope">
     <button class="sw <?= suspect_all() ? 'sw-on' : 'sw-off' ?>"><i></i><span><?= e(suspect_all() ? t('cset.on') : t('cset.off')) ?></span></button></form>
   <p class="muted small"><?= e(t(suspect_all() ? 'susp.scope_all' : 'susp.scope_own')) ?></p>
+  <?php if (suspect_all()): $uSel = setting_ids_get('suspect_stalls') ?? $stallIds; ?>
+  <form method="post" class="pick-box"><?= csrf_field() ?><input type="hidden" name="action" value="susp_stalls">
+    <b><?= e(t('susp.pick')) ?></b>
+    <div class="pick-row"><?php foreach ($stalls as $s): ?><label class="gdr-cat"><input type="checkbox" name="stalls[]" value="<?= (int)$s['id'] ?>" <?= in_array((int)$s['id'], $uSel, true) ? 'checked' : '' ?>> <?= e($s['name']) ?></label><?php endforeach; ?></div>
+    <button class="btn btn-primary"><?= e(t('common.save')) ?></button>
+  </form>
+  <?php endif; ?>
   <?php endif; ?>
 </section>
 <?php render_footer(); ?>

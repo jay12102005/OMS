@@ -21,7 +21,7 @@ $cat = cat_valid((string)($_GET['cat'] ?? '')) ? (string)$_GET['cat'] : '';   //
 extract(tally_data($pdo, $from, $to, $cat));
 $ex = (string)($_GET['export'] ?? '');
 if ($ex === 'xlsx') ir_xlsx_download([mb_substr(t('nav.tally'), 0, 31) => ir_tally_tables($pdo, $from, $to, $cat)], 'cash-tally-' . ($from === $to ? $from : $from . '_to_' . $to) . '.xlsx');
-if ($ex === 'pdf') ir_print_html(t('nav.tally'), ir_period($from, $to), ir_tally_tables($pdo, $from, $to, $cat));
+if ($ex === 'pdf') ir_print_html(t('nav.tally'), ir_period($from, $to), ir_tally_tables($pdo, $from, $to, $cat), 'cash-tally_' . ($from === $to ? $from : $from . '_to_' . $to) . ($cat !== '' ? '_' . str_replace(',', '-', $cat) : ''));
 // Which reports to look at: Orders / Stall admin (money collected from the Coupon Cashiers + direct) / Cash collection (the cash person). All = the full page below; fewer = only those and the differences between them.
 $srcAll = $on ? ['o', 's', 'c'] : ['o', 's'];
 $srcSel = array_values(array_intersect($srcAll, array_filter(explode(',', (string)($_GET['src'] ?? '')))));

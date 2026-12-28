@@ -72,7 +72,7 @@ function report_data(PDO $pdo, array $g, int $stallId, int $limit = 200): array 
     }
     foreach ($byItemMap as &$r) { $r += ['sq' => 0, 'samt' => 0]; } unset($r);
     $byItem = array_values($byItemMap);
-    usort($byItem, fn($a, $b) => ((float)$b['samt'] + (float)$b['amt']) <=> ((float)$a['samt'] + (float)$a['amt']));
+    usort($byItem, fn($a, $b) => code_name_cmp((string)$a['n'], (string)$b['n']));
 
     $st = $pdo->prepare("SELECT DATE(DATE_SUB(o.created_at, INTERVAL " . (int)DAY_ROLLOVER_HOUR . " HOUR)) d, COUNT(DISTINCT o.id) c, SUM(oi.qty*oi.price) amt $from_ WHERE $W GROUP BY DATE(DATE_SUB(o.created_at, INTERVAL " . (int)DAY_ROLLOVER_HOUR . " HOUR)) ORDER BY d DESC");
     $st->execute($P); $byDay = $st->fetchAll();
@@ -106,7 +106,7 @@ function report_data(PDO $pdo, array $g, int $stallId, int $limit = 200): array 
     $st = $pdo->prepare("SELECT id, name FROM users WHERE role = 'user' AND stall_id = ?$ucat ORDER BY name"); $st->execute([$stallId]); $userList = $st->fetchAll();
     $st = $pdo->prepare("SELECT id, name FROM users WHERE role = 'seller' AND stall_id = ?$ucat ORDER BY name"); $st->execute([$stallId]); $sellerList = $st->fetchAll();
     $st = $pdo->prepare("SELECT DISTINCT oi.item_name FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.stall_id = ?" . cat_pick_sql('o.category', $cat, (int)$stallId) . " ORDER BY oi.item_name"); $st->execute([$stallId]);
-    $itemList = $st->fetchAll(PDO::FETCH_COLUMN);
+    $itemList = $st->fetchAll(PDO::FETCH_COLUMN); usort($itemList, fn($a, $b) => code_name_cmp((string)$a, (string)$b));
     $userName = ''; foreach ($userList as $r) if ((int)$r['id'] === $userId) $userName = $r['name'];
     $sellerName = ''; foreach ($sellerList as $r) if ((int)$r['id'] === $sellerId) $sellerName = $r['name'];
 

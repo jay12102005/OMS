@@ -50,7 +50,7 @@ if ($ok && $_SERVER['REQUEST_METHOD'] === 'POST') {
             foreach ($d as $i => $x) {
                 $nmq->execute([$i, ev()]); $w = $nmq->fetch(); if (!$w) throw new RuntimeException(t('pack.err_item')); $c = trim((string)$w['barcode']) !== '' ? $w['barcode'] : $w['name'];
                 if ((int)$w['warehouse_stock'] + $x < 0) throw new RuntimeException(t('pack.err_stock', ['c' => $c, 'n' => (int)$w['warehouse_stock'], 'x' => -$x]));   // these packets were already sent to a stall
-                $up->execute([(int)$w['warehouse_stock'] + $x, $i, ev()]); $msg[] = $c . ' ' . ($x > 0 ? '+' : '−') . abs($x);
+                $up->execute([(int)$w['warehouse_stock'] + $x, $i, ev()]); wh_log($pdo, (int)$i, (int)$x, 'in'); $msg[] = $c . ' ' . ($x > 0 ? '+' : '−') . abs($x);
             }
         } elseif (!$new && !$loose) throw new RuntimeException(t('pack.err_empty'));
         $pdo->commit(); flash(t('pack.saved', ['id' => $id]) . ($msg ? ' ' . t('pack.stock', ['l' => implode(', ', $msg)]) : ''));

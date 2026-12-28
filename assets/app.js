@@ -80,6 +80,7 @@ const OMS = (() => {
     const gross = i => (i.list != null && i.list > 0 && (i.disc > 0 || o.book)) ? Math.round((i.list + (i.pack || 0)) * 100) / 100 : i.price;   // Book: the ORIGINAL price of one piece (before the discount, packing included); the slip shows this, never the discounted one
     const saved = o.items.reduce((a, i) => a + (gross(i) - i.price) * i.qty, 0);
     const grossTotal = o.items.reduce((a, i) => a + gross(i) * i.qty, 0);
+    const away = document.body.classList.contains('abroad');   // a stall in another country (ctry_theme): no FSSAI licence on the slip, it is an Indian one
     const bk = !!o.book;   // Book stall: no FSSAI picture, a QR in its place, no coupon names on the slip; every free coupon comes out on its own slip with its name in the middle
     const cps = bk ? '' : (o.coupons || []).map(c => `<div class="rc-cp">🎟 ${esc(t('rec.free_coupon'))}: <b>${esc(c.name)}</b>${c.combo ? ' <small>(' + esc(c.combo) + ')</small>' : ''}</div>`).join('');
     // Book slip order: 1) combo items (the combo with the bigger discount first, each combo's items together), 2) single items with their own discount, 3) items without any discount
@@ -104,7 +105,7 @@ const OMS = (() => {
         <table class="rc-table"><thead><tr><th>${esc(t('th.item'))}</th><th class="r">${esc(t('th.qty'))}</th><th class="r">${esc(t('th.price'))}</th><th class="r">${esc(t('rec.total'))}</th></tr></thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table>
         ${cps ? `<div class="rc-cps">${cps}</div>` : ''}
         <div class="rc-greet"><i>Dayalu Raji Rehjo</i><b>Jay Swaminarayan</b></div>
-        ${bk ? `<div class="rc-sumqr"><div class="rc-qrbox" data-qr="0"></div><div class="mono big">${esc(o.code)}</div></div>` : `<div class="rc-fssai"><img src="${(window.PAGE?.base || '') + '/assets/fssai.png'}" alt="FSSAI LIC. No.: 20726048000796"></div>`}
+        ${bk ? `<div class="rc-sumqr"><div class="rc-qrbox" data-qr="0"></div><div class="mono big">${esc(o.code)}</div></div>` : away ? '' : `<div class="rc-fssai"><img src="${(window.PAGE?.base || '') + '/assets/fssai.png'}" alt="FSSAI LIC. No.: 20726048000796"></div>`}
       </section>`;
     const cpSlips = bk ? (o.coupons || []).map(c => `<section class="rc-slip rc-qrslip"><div class="rc-qr"><div class="rc-cpname">${esc(c.name)}</div></div></section>`).join('') : '';
     // one slip per item: counter + item on top, then the QR, the order id below
@@ -291,7 +292,61 @@ const OMS = (() => {
     };
   }
 
-  return {t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, libReady, qr, printReceipt, printKitchen, giveInit, camFocus, readerTrack, qtyBox, comboAll};
+  /* MULTI PRICE: an item with more than one sale price (i.prices = [first price, others ...]). cart[id] stays the whole quantity of the item, as always; vq[id] = {price: pieces} are the pieces of it
+     at another price than the first. One line of the cart = one key: "12" (first price) or "12@60". The stock is one for all prices.
+     o.item(id) = the item, o.cart() = the cart, o.left = the leftover rule of the combos, o.skey = kept in the tab under this name ('' = not kept), o.render() = draw again */
+  function multiPrice(o) {
+    let vq = {}, sel = {}, late = false; const SKEY = o.skey ? 'oms_mp' + o.skey : '';
+    if (SKEY) try { ({vq = {}, sel = {}} = JSON.parse(sessionStorage.getItem(SKEY) || '{}')); } catch (e) {}
+    const save = () => { if (SKEY) try { sessionStorage.setItem(SKEY, JSON.stringify({vq, sel})); } catch (e) {} };
+    const id = k => String(k).split('@')[0], price = k => { const p = String(k).split('@')[1]; return p === undefined ? null : +p; };
+    const more = x => (((o.item(x) || {}).prices) || []).slice(1), has = x => more(x).length > 0;
+    const sum = x => Object.values(vq[x] || {}).reduce((a, b) => a + b, 0);
+    const qty = k => { const p = price(k), x = id(k); return p === null ? (o.cart()[x] || 0) - sum(x) : (vq[x] || {})[p] || 0; };
+    const keys = x => [String(x), ...more(x).map(p => x + '@' + p)].filter(k => qty(k) > 0);
+    const at = k => { const i = o.item(id(k)), p = price(k); return !i || p === null ? i : {...i, price: p}; };
+    const pick = x => { const p = sel[x]; return more(x).includes(p) ? x + '@' + p : String(x); };
+    const add = (k, d) => { const p = price(k), x = id(k); if (p !== null) { vq[x] = vq[x] || {}; vq[x][p] = (vq[x][p] || 0) + d; if (vq[x][p] < 1) delete vq[x][p]; if (!Object.keys(vq[x]).length) delete vq[x]; } save(); };
+    // after the cart or the items changed somewhere else: a price that is gone takes its pieces out of the cart. true = the cart changed
+    const fit = () => {
+      const c = o.cart(); let ch = false;
+      Object.keys(vq).forEach(x => {
+        const m = more(x), i = o.item(x);
+        Object.keys(vq[x]).forEach(p => { if (m.includes(+p)) return; const n = vq[x][p]; delete vq[x][p]; if (i && c[x] && i.price !== +p) { c[x] -= n; if (c[x] < 1) delete c[x]; ch = true; } });
+        let over = sum(x) - (c[x] || 0); Object.keys(vq[x]).reverse().forEach(p => { const n = Math.min(over, vq[x][p]); if (n > 0) { vq[x][p] -= n; over -= n; if (!vq[x][p]) delete vq[x][p]; } });
+        if (!Object.keys(vq[x]).length) delete vq[x];
+      });
+      save(); return ch;
+    };
+    // which pieces go inside which combo: need = [[combo id, pieces], ...] -> {key: {combo id: pieces}} (same as mp_fit() in includes/multi_price.php)
+    const spread = (x, need) => {
+      const s = keys(x).map(k => ({k, p: at(k).price, n: qty(k)})).sort((a, b) => o.left === 'high' ? a.p - b.p : b.p - a.p), out = {};
+      need.forEach(([g, n]) => s.forEach(v => { const c = Math.min(n, v.n); if (c < 1) return; (out[v.k] = out[v.k] || {})[g] = c; v.n -= c; n -= c; }));
+      return out;
+    };
+    const opts = (x, on) => [String(x), ...more(x).map(p => x + '@' + p)].map(k => `<option value="${k}" ${k === on ? 'selected' : ''}>${esc(money(at(k).price))}</option>`).join('');
+    const box = (x, on, line) => `<select class="mp-sel" data-mp="${line ? 'line' : 'card'}" data-was="${on}" aria-label="${esc(t('js.mp_pick'))}">${opts(x, on)}</select>`;
+    const open = () => { const a = document.activeElement; return a && a.matches && a.matches('select[data-mp]') ? a : null; };
+    document.addEventListener('change', e => {
+      const s = e.target; if (!s.matches || !s.matches('select[data-mp]')) return;
+      const x = id(s.value);
+      if (s.dataset.mp === 'card') { const p = price(s.value); if (p === null) delete sel[x]; else sel[x] = p; save(); }
+      else { const n = qty(s.dataset.was); add(s.dataset.was, -n); add(s.value, n); }   // a line of the cart: all its pieces get the new price
+      late = false; s.blur(); o.render();
+    });
+    document.addEventListener('focusout', e => { if (e.target.matches && e.target.matches('select[data-mp]')) setTimeout(() => { if (late && !open()) { late = false; o.render(); } }, 400); });
+    return {
+      id, price, has, qty, keys, at, pick, add, fit, spread,
+      card: (i, html) => has(i.id) ? `<div class="mp-card">${html}${box(i.id, pick(i.id), false)}</div>` : html,   // the item card with its price list
+      line: k => has(id(k)) ? ' ' + box(id(k), String(k), true) : '',   // the price list in a line of the cart
+      send: () => Object.keys(o.cart()).flatMap(x => keys(x).map(k => ({id: +x, qty: qty(k), ...(price(k) === null ? {} : {price: price(k)})}))),
+      any: () => Object.keys(vq).length > 0, sig: () => vq, clear: () => { vq = {}; sel = {}; save(); },
+      hold: () => { if (open()) late = true; return !!open(); },   // the price list is open: the page is not drawn under it
+      release: () => { const a = open(); if (a) a.blur(); }
+    };
+  }
+
+  return {multiPrice, t, esc, money, weight, wtSep, toast, get, post, postSafe, newRid, libReady, qr, printReceipt, printKitchen, giveInit, camFocus, readerTrack, qtyBox, comboAll};
 })();
 
 /* DIGITS: a phone / PC keyboard set to Gujarati, Hindi or Arabic can type ૩ ३ ٣ instead of 3. Number boxes then stay empty and text boxes get letters that break prices and counts.

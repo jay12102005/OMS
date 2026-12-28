@@ -55,15 +55,15 @@ function so_items(PDO $pdo, int $sid, array $cats, string $day, array $only = []
     $x = $only ? ' AND i.id IN (' . implode(',', array_map('intval', $only)) . ')' : '';
     foreach ($cats as $c) {
         $bar = cat_is_barcode($c, $sid);
-        $q = $pdo->prepare(dn_on($sid) ? dn_items_sql($x, $c) : ($bar ? stall_barcode_items_sql($x, $c) : stall_sale_items_sql($x . SALE_ITEMS_ORDER, $c, true))); $q->execute([$sid]);
+        $q = $pdo->prepare(dn_on($sid) ? dn_items_sql($x, $c) : ($bar ? stall_barcode_items_sql($x, $c) : stall_sale_items_sql($x . sale_items_order(), $c, true))); $q->execute([$sid]);
         foreach ($q->fetchAll() as $r) { if ($bar) $r['pack_charge'] = 0; $rows[] = $r; }   // the barcode system has no packing charge
     }
     $ds = $old ? so_day_stock($pdo, $sid, array_column($rows, 'id'), $day) : [];
     $out = [];
-    foreach ($rows as $r) {
+    foreach (mp_rows($rows, $sid) as $r) {
         $id = (int)$r['id']; $st = $old ? (int)($ds[$id] ?? 0) : (int)$r['stock'];
         $out[] = ['id' => $id, 'name' => $r['name'], 'category' => $r['category'], 'price' => (float)$r['price'], 'weight' => (float)$r['weight'], 'pack_charge' => (float)$r['pack_charge'], 'discount_pct' => (float)($r['discount_pct'] ?? 0),
-            'counters' => [], 'stock' => max(0, $st), 'stall_stock' => $old ? $st : (int)($r['stall_stock'] ?? $r['stock']), 'unsold' => $old ? 0 : (int)($r['unsold'] ?? 0), 'stopped' => (int)$r['stopped'] === 2 ? 2 : ($old ? 0 : (int)$r['stopped'])];
+            'counters' => [], 'stock' => max(0, $st), 'stall_stock' => $old ? $st : (int)($r['stall_stock'] ?? $r['stock']), 'unsold' => $old ? 0 : (int)($r['unsold'] ?? 0), 'stopped' => (int)$r['stopped'] === 2 ? 2 : ($old ? 0 : (int)$r['stopped'])] + (isset($r['prices']) ? ['prices' => $r['prices']] : []);
     }
     return $out;
 }
@@ -73,8 +73,7 @@ function so_combos(array $cats, string $day): array { sale_day($day); $o = []; i
 function so_place(PDO $pdo, array $me, int $sid, array $cats, string $day, array $in): int {
     $pay = $in['payment'] ?? ''; if (!in_array($pay, ['cash', 'online'], true)) throw new RuntimeException(t('api.pick_payment'));
     if (!$cats) throw new RuntimeException(t('cat.user_blocked'));
-    $want = [];
-    foreach ((array)($in['items'] ?? []) as $l) { $id = (int)($l['id'] ?? 0); $q = (int)($l['qty'] ?? 0); if ($id > 0 && $q > 0 && $q <= 999) $want[$id] = min(999, ($want[$id] ?? 0) + $q); }
+    [$want, $vars] = mp_want((array)($in['items'] ?? []));   // $vars = the pieces at another price than the first (Multi price)
     if (!$want) throw new RuntimeException(t('api.cart_empty'));
     ksort($want); $ids = array_keys($want); $ph = implode(',', $ids);
     $packWant = array_flip(array_map('intval', (array)($in['pack'] ?? [])));
@@ -108,15 +107,17 @@ function so_place(PDO $pdo, array $me, int $sid, array $cats, string $day, array
                 }
             }
             $parts = [];   // one order per category (as always), tied together by one group id
-            $add = function (int $id, float $base, float $dpct, ?string $combo, int $q) use (&$parts, $db, $packWant) {
+            $add = function (int $id, float $price, float $base, float $dpct, ?string $combo, int $q) use (&$parts, $db, $packWant) {
                 $pk = isset($packWant[$id]) ? round($db[$id]['pack_charge'], 2) : 0.0;   // packing comes after the discount
-                $parts[(string)$db[$id]['category']][] = ['id' => $id, 'unit' => round($base + $pk, 2), 'list' => round($db[$id]['price'], 2), 'disc' => $dpct, 'combo' => $combo, 'q' => $q, 'pk' => $pk];
+                $parts[(string)$db[$id]['category']][] = ['id' => $id, 'unit' => round($base + $pk, 2), 'list' => round($price, 2), 'disc' => $dpct, 'combo' => $combo, 'q' => $q, 'pk' => $pk];
             };
             foreach ($want as $id => $q) {
-                if (!$book) { $add($id, $db[$id]['price'], 0.0, null, $q); continue; }
-                $inAll = 0; $p = $db[$id]['price']; $idisc = $db[$id]['discount_pct'];
-                foreach ($combos as $gid => $g) { $n = (int)($split[$gid][$id] ?? 0); if ($n < 1) continue; $inAll += $n; $add($id, disc_price($p, (float)$g['disc']), (float)$g['disc'], $g['name'], $n); }
-                if ($q > $inAll) $add($id, disc_price($p, $idisc), $idisc, null, $q - $inAll);
+                $pts = mp_parts($db[$id], $q, $vars[$id] ?? []);
+                if (!$book) { foreach ($pts as [$p, $n]) $add($id, $p, $p, 0.0, null, $n); continue; }
+                $idisc = $db[$id]['discount_pct']; $nd = []; foreach ($combos as $gid => $g) if (($n = (int)($split[$gid][$id] ?? 0)) > 0) $nd[$gid] = $n;
+                [$inP, $rest] = mp_fit($pts, $nd, combo_left_mode());
+                foreach ($inP as $gid => $ps) foreach ($ps as [$p, $n]) $add($id, $p, disc_price($p, (float)$combos[$gid]['disc']), (float)$combos[$gid]['disc'], $combos[$gid]['name'], $n);
+                foreach ($rest as [$p, $n]) $add($id, $p, disc_price($p, $idisc), $idisc, null, $n);
             }
             if ($book) { $all = []; foreach ($parts as $c => $ls) foreach ($ls as $L) $all[] = $L + ['cat' => (string)$c]; $parts = []; foreach (cart_round($all, $sid) as $L) $parts[$L['cat']][] = $L; }   // Book: full rupees
             if (!ogrp_ready() && count($parts) > 1) $parts = [array_key_first($parts) => array_merge(...array_values($parts))];
@@ -132,7 +133,7 @@ function so_place(PDO $pdo, array $me, int $sid, array $cats, string $day, array
                 $oid = (int)$pdo->lastInsertId(); $oids[] = $oid; $partOf[(string)$c] = $oid;
                 foreach ($lines as $L) {
                     if (!isset($daily[$L['id']])) { $dec->execute([$L['q'], $L['id'], $sid, $L['q']]); if ($dec->rowCount() !== 1) throw new RuntimeException(t('api.stock_gone', ['name' => $db[$L['id']]['name']])); }
-                    $insL->execute(array_merge([$oid, $L['id'], $db[$L['id']]['name'], $L['unit'], $db[$L['id']]['weight'], $L['q'], $L['q'], $L['pk']], $book ? [$L['list'], $L['disc'], $L['combo']] : []));
+                    $insL->execute(array_merge([$oid, $L['id'], mp_name($db[$L['id']], (float)$L['list'], $sid), $L['unit'], $db[$L['id']]['weight'], $L['q'], $L['q'], $L['pk']], $book ? [$L['list'], $L['disc'], $L['combo']] : []));
                     $line = (int)$pdo->lastInsertId();
                     $insD->execute(array_merge([$line, $L['q'], $me['id']], $at ? [$at] : []));   // handed over by the stall admin himself
                     pool_use($pdo, $sid, $line, (int)$L['id'], (int)$L['q']);   // the stock item (dish) of this item goes down

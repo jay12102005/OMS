@@ -9,6 +9,8 @@ require_once __DIR__ . '/pwreset.php';
 require_once __DIR__ . '/suspect.php';
 require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/country.php';
+require_once __DIR__ . '/multi_price.php';
+require_once __DIR__ . '/godown_log.php';
 require_once __DIR__ . '/kitchen.php';
 require_once __DIR__ . '/dine.php';
 date_default_timezone_set(APP_TZ);

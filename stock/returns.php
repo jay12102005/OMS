@@ -37,7 +37,7 @@ if ($ready && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 } elseif ($d < 0) $back->execute([-$d, (int)$l['item_id'], (int)$o['stall_id']]);
                 if ($d !== 0) $setq->execute([$new, $old, (int)$l['id']]);
-                if ($new > 0) $wh->execute([$new, (int)$l['item_id']]);
+                if ($new > 0) { $wh->execute([$new, (int)$l['item_id']]); wh_log($pdo, (int)$l['item_id'], $new, 'in'); }
             }
             $pdo->prepare("UPDATE stock_returns SET status = 'verified', verified_by = ?, verified_at = NOW() WHERE id = ?")->execute([$me['id'], $id]);
             flash(t('sr.ok', ['id' => seq_no('stock_returns', $id)]));
@@ -59,7 +59,7 @@ if ($ready) {
         $ids = array_column($rets, 'id');
         $q = $pdo->prepare('SELECT ri.*, COALESCE(si.stock, 0) AS cur_stock FROM stock_return_items ri JOIN stock_returns r ON r.id = ri.return_id LEFT JOIN stall_items si ON si.item_id = ri.item_id AND si.stall_id = r.stall_id WHERE ri.return_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY ri.id');
         $q->execute($ids);
-        foreach ($q->fetchAll() as $r) $lines[$r['return_id']][] = $r;
+        foreach (by_code($q->fetchAll()) as $r) $lines[$r['return_id']][] = $r;
     }
 }
 render_header(t('nav.stock_return'), 'stockret');

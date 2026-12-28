@@ -1,4 +1,4 @@
-/* Coupon Cashier: completed tables -> take the money -> the bill is printed */
+/* Coupon Cashier: completed tables -> take the money. The bill is printed only with the button Print bill */
 (() => {
   const {t, esc, money, toast, get, postSafe, printReceipt} = OMS, $ = id => document.getElementById(id), list = $('blList');
   let bills = [], last = '', known = null, busy = false, no = 0; const pay = {};
@@ -22,7 +22,7 @@
     if (x.matches('[data-print]')) return printReceipt(pre(b));
     const p = c.querySelector('input[type=radio]:checked')?.value; if (!confirm(t('js.dn_pay_q', {t: b.table, amt: money(b.total), pay: t('pay.' + p)}))) return;
     busy = true; x.disabled = true; no++;
-    try { const r = await postSafe(PAGE.api, {bill: b.id, payment: p, total: b.total}); bills = bills.filter(y => y !== b); draw(); toast(t('js.dn_paid_done', {t: b.table}), 'success'); printReceipt(r.order); }
+    try { await postSafe(PAGE.api, {bill: b.id, payment: p, total: b.total}); bills = bills.filter(y => y !== b); draw(); toast(t('js.dn_paid_done', {t: b.table}), 'success'); }
     catch (err) { toast(err.message, 'error'); x.disabled = false; }
     busy = false; refresh();
   });

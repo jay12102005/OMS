@@ -13,7 +13,7 @@ function creatable_roles(array $me): array {
     require_once __DIR__ . '/audit.php'; require_once __DIR__ . '/chat.php';
     if ($me['role'] !== 'super_admin') return array_merge(['user', 'seller'], kt_on((int)($me['stall_id'] ?? 0)) ? ['kitchen'] : [], dn_on((int)($me['stall_id'] ?? 0)) ? ['waiter'] : []);
     require_once __DIR__ . '/fund.php'; require_once __DIR__ . '/mfg.php';
-    return array_merge(['stall_admin', 'user', 'seller'], kt_ready() ? ['kitchen'] : [], dn_ready() && !is_book() ? ['waiter'] : [], cash_role_on() ? ['cash'] : [], ['stock'], fund_ready() ? ['fund'] : [], (function_exists('audit_ready') && audit_ready()) ? ['auditor'] : [], chat_ready() ? ['tech'] : [], mfg_ready() ? array_merge(['maker', 'mgodown'], mfg_pack_ready() ? ['packer'] : []) : [], ['super_admin']);
+    return array_merge(['stall_admin', 'user', 'seller'], kt_ready() && !is_book() ? ['kitchen'] : [], dn_ready() && !is_book() ? ['waiter'] : [], cash_role_on() ? ['cash'] : [], ['stock'], fund_ready() ? ['fund'] : [], (function_exists('audit_ready') && audit_ready()) ? ['auditor'] : [], chat_ready() ? ['tech'] : [], mfg_ready() ? array_merge(['maker', 'mgodown'], mfg_pack_ready() ? ['packer'] : []) : [], ['super_admin']);
 }
 
 /** SQL condition (table alias u) for the users that belong to the section being looked at (Food or Book): the users of its own event, plus the base-event users that work for the section
@@ -64,7 +64,7 @@ function create_user(PDO $pdo, array $me, array $in, ?string &$newPw = null, ?ar
         }
     }
     $ctry = 0; if ($role === 'stall_admin' && $me['role'] === 'super_admin' && ctry_ready() && isset($in['country_id'])) { $ctry = (int)$in['country_id']; if (!isset(ctry_ensure()[$ctry])) return t('cp.err_pick'); }   // the country of his stall
-    $kit = $role === 'stall_admin' && $me['role'] === 'super_admin' && kt_ready() && in_array($in['kitchen_on'] ?? '', ['0', '1'], true) ? (int)$in['kitchen_on'] : null;   // Kitchen person Yes / No of his stall
+    $kit = $role === 'stall_admin' && $me['role'] === 'super_admin' && kt_ready() && !is_book() && in_array($in['kitchen_on'] ?? '', ['0', '1'], true) ? (int)$in['kitchen_on'] : null;   // Kitchen person Yes / No of his stall
     $ordP = $kit !== null && dn_ready() && !is_book() ? ($kit && ($in['order_on'] ?? '0') === '1' ? 1 : 0) : null;   // Order person: only together with Kitchen person Yes
     $adminCats = null;   // stall admin: NULL = all the categories of his stall
     if ($role === 'stall_admin' && admincats_ready()) {
@@ -415,7 +415,7 @@ function render_user_form(array $me, ?array $stalls, ?array $edit = null): void 
       var pick=function(){var o=s.options[s.selectedIndex];if(o&&o.getAttribute('data-ctry'))c.value=o.getAttribute('data-ctry');},u=function(){var on=r.value==='stall_admin';f.hidden=!on;document.getElementById('ctryNote').hidden=!on;c.disabled=!on;};
       s.addEventListener('change',pick);r.addEventListener('change',u);pick();u();})();</script>
     <?php endif; ?>
-    <?php if ($stalls !== null && kt_ready()): ?>
+    <?php if ($stalls !== null && kt_ready() && !is_book()): ?>
     <label class="field" id="kitField" hidden><span>👨‍🍳 <?= e(t('role.kitchen')) ?></span>
       <select name="kitchen_on" id="kitSel" disabled><option value="0"><?= e(t('common.no')) ?></option><option value="1"><?= e(t('common.yes')) ?></option></select></label>
     <?php if (dn_ready() && !is_book()): ?><label class="field" id="ordField" hidden><span>🍽 <?= e(t('role.waiter')) ?></span>

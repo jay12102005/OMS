@@ -9,7 +9,7 @@ $pdo = db();
 
 $byCat = []; $grand = 0.0; $grandQty = 0; $noPrice = 0;
 if (pred_ready()) {
-    $q = $pdo->prepare('SELECT id, name, category, price, stock_only, stock_prediction FROM items WHERE event_id = ? AND is_active = 1 AND stock_prediction IS NOT NULL AND stock_prediction > 0 ORDER BY name');
+    $q = $pdo->prepare('SELECT id, name, category, price, stock_only, stock_prediction FROM items WHERE event_id = ? AND is_active = 1 AND stock_prediction IS NOT NULL AND stock_prediction > 0 ORDER BY ' . code_order_sql(''));
     $q->execute([ev()]);
     foreach ($q->fetchAll() as $r) {
         $qty = (int)$r['stock_prediction']; $price = (float)$r['price']; $amt = round($qty * $price, 2);

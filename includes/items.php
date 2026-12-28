@@ -23,8 +23,41 @@ function menu_stall_ready(): bool {
     if ($ok === null) { try { $ok = schema_has("SHOW COLUMNS FROM menus LIKE 'stall_id'"); } catch (Throwable $e) { $ok = false; } }
     return $ok;
 }
-/** ORDER BY for the user's item list: menu order first, then by name */
-const SALE_ITEMS_ORDER = ' ORDER BY (mpos IS NULL), mpos, i.name';
+/** Every item list is in BARCODE sequence: the letters, then the number (IS002 before IS0010), then the size (-1, -2); an item without a barcode comes last, by name.
+ *  code_order_sql() = the ORDER BY part for a table with barcode / name / id (items, bom_items); code_cmp() = the same rule in PHP. The ticked sequence of a combo and of a menu (Coupon Cashier page) stays as it was ticked. */
+function code_order_sql(string $a = 'i.', bool $has = true): string {
+    if (!$has || !barcode_ready()) return $a . 'name, ' . $a . 'id';
+    $b = "TRIM(COALESCE({$a}barcode, ''))";
+    return "($b = ''), REGEXP_SUBSTR($b, '^[^0-9]*'), CAST(REGEXP_SUBSTR($b, '[0-9]+') AS UNSIGNED), CHAR_LENGTH($b), $b, {$a}name, {$a}id";
+}
+function code_key(string $b): array {
+    $b = trim($b); preg_match('/^([^0-9]*)([0-9]*)/', $b, $m);
+    return [$b === '' ? 1 : 0, mb_strtoupper($m[1] ?? ''), (int)($m[2] ?? 0), mb_strlen($b), mb_strtoupper($b)];
+}
+function code_cmp(string $x, string $y): int { return code_key($x) <=> code_key($y); }
+/** Rows that carry an item id (lines of orders, returns, reports ...) in barcode sequence. $grp = a column that stays together in front of it (order_id ...). $tab = items | bom_items. Rows with the same place keep their order. */
+function by_code(array $rows, string $k = 'item_id', string $grp = '', string $tab = 'items'): array {
+    static $c = []; if (count($rows) < 2 || ($tab === 'items' && !barcode_ready())) return $rows;
+    $c[$tab] ??= []; $ids = [];
+    foreach ($rows as $r) { $i = (int)($r[$k] ?? 0); if ($i > 0 && !isset($c[$tab][$i])) $ids[$i] = $i; }
+    foreach (array_chunk($ids, 500) as $p) {
+        foreach ($p as $i) $c[$tab][$i] = code_key('');
+        foreach (db()->query('SELECT id, barcode FROM ' . ($tab === 'bom_items' ? 'bom_items' : 'items') . ' WHERE id IN (' . implode(',', $p) . ')')->fetchAll() as $r) $c[$tab][(int)$r['id']] = code_key((string)$r['barcode']);
+    }
+    $no = code_key(''); $m = $c[$tab];
+    $cmp = fn($x, $y) => ($grp !== '' ? (int)$x[$grp] <=> (int)$y[$grp] : 0) ?: (($m[(int)($x[$k] ?? 0)] ?? $no) <=> ($m[(int)($y[$k] ?? 0)] ?? $no));
+    if (array_is_list($rows)) usort($rows, $cmp); else uasort($rows, $cmp);
+    return $rows;
+}
+/** compares two item NAMES by the (first) barcode of the item with this name in the open event: for the reports that are grouped by name */
+function code_name_cmp(string $x, string $y): int {
+    static $c = []; $e = ev();
+    if (!isset($c[$e])) { $c[$e] = []; if (barcode_ready()) foreach (db()->query('SELECT i.name FROM items i WHERE i.event_id = ' . (int)$e . ' ORDER BY ' . code_order_sql())->fetchAll(PDO::FETCH_COLUMN) as $n => $v) $c[$e][mb_strtolower(trim((string)$v))] ??= $n; }
+    $f = fn(string $v): int => $c[$e][mb_strtolower(trim($v))] ?? $c[$e][mb_strtolower(trim((string)preg_replace('/ \([^()]*\)$/u', '', $v)))] ?? PHP_INT_MAX;   // "Khichu (₹50)" stands where Khichu stands
+    return ($f($x) <=> $f($y)) ?: strnatcasecmp($x, $y);
+}
+/** ORDER BY for the item list of the Coupon Cashier: the sequence in which the items were TICKED in the menu (first ticked = first shown). Goes with stall_sale_items_sql (mpos). */
+function sale_items_order(): string { return ' ORDER BY (mpos IS NULL), mpos, ' . code_order_sql(); }
 
 /** Items a stall can sell. stock = the stall's real stock; it goes down only when a seller of THIS stall delivers the item (whichever stall the order came from).
  *  Params: [stallId]. Columns: id, name, price, weight, pack_charge, stock */
@@ -98,8 +131,10 @@ function eff_seller_sql(string $item, string $day, string $seller): string {
 /** Order interference between stalls (Settings > Menu time). ON (default, as always): the sellers of an item in ANY stall see and deliver an order that has the item.
  *  OFF: only the sellers of the stall whose Coupon Cashier took the order. */
 function order_cross_on(): bool { return setting_get('order_cross_stall', '1') !== '0'; }
-/** Menu permission (Settings > Menu time): ON = a Stall Admin can make the menu of his own stall on the Menu page. OFF (default) = the card is hidden. */
+/** Menu permission (Settings > Menu time): ON = the Stall Admin of a ticked stall can make the menu of his own stall on the Menu page. OFF (default) = the card is hidden. */
 function smk_perm_on(): bool { return setting_get('stall_menu_perm', '0') === '1' && menu_stall_ready(); }
+/** the ticked stalls (null = the list was never saved: every stall, as before) */
+function smk_stall_ok(int $stallId): bool { $l = setting_ids_get('stall_menu_stalls'); return $stallId > 0 && smk_perm_on() && ($l === null || in_array($stallId, $l, true)); }
 /** extra SQL condition (starts with ' AND '): while interference is OFF the seller must belong to the stall of the order. $orderStall = column of the order's stall, $seller = seller id column */
 function seller_stall_sql(string $orderStall, string $seller): string {
     return order_cross_on() ? '' : " AND (SELECT us.stall_id FROM users us WHERE us.id = $seller) = $orderStall";
@@ -148,14 +183,14 @@ function stock_order_items_sql(bool $todayMenu = false, int $stallId = 0): strin
             FROM items i LEFT JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
             WHERE i.event_id = ' . (int)ev() . ' AND i.is_active = 1 AND ((i.stock_only = 0 AND si.item_id IS NOT NULL AND ' . stall_today_menu_sql($stallId) . ' AND (EXISTS (SELECT 1 FROM users u WHERE u.role = \'seller\' AND u.stall_id = ? AND u.is_active = 1 AND ' . eff_seller_sql('i.id', "'" . business_date() . "'", 'u.id') . ') OR ' . noserv_sql($stallId, 'i.category') . '))
                                        OR (i.stock_only = 1 AND (i.stall_id IS NULL OR i.stall_id = ?)))
-            ORDER BY i.name';
+            ORDER BY ' . code_order_sql();
     }
     return 'SELECT i.id, i.name, ' . item_code_sel() . 'i.category, ' . $pr . ', COALESCE(si.stock, 0) AS stock, i.stock_only, i.warehouse_stock
             FROM items i LEFT JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
             WHERE i.event_id = ' . (int)ev() . ' AND i.is_active = 1 AND ((i.stock_only = 0 AND si.item_id IS NOT NULL AND (EXISTS (SELECT 1 FROM item_sellers x JOIN users u ON u.id = x.seller_id AND u.stall_id = ? AND u.is_active = 1 WHERE x.item_id = i.id)' . stock_menu_sellers_sql('i.id', 'u2', '?') . ') AND ' . in_menu_from_today_sql() . ')
                                        OR (i.stock_only = 0 AND ' . noserv_sql($stallId, 'i.category') . ' AND ' . in_menu_from_today_sql() . ')
                                        OR (i.stock_only = 1 AND (i.stall_id IS NULL OR i.stall_id = ?)))
-            ORDER BY i.name';
+            ORDER BY ' . code_order_sql();
 }
 
 /** Category (garam / namkeen / ice) of a user or seller. Falls back to garam (nasta) for an old row. */
@@ -192,7 +227,7 @@ function user_cats_usable(int $uid, int $stallId): array { return array_values(a
 function stall_barcode_items_multi(PDO $pdo, int $stallId, array $cats, string $extra = '', array $par = []): array {
     $o = [];
     foreach ($cats as $c) { $q = $pdo->prepare(stall_barcode_items_sql($extra, (string)$c)); $q->execute(array_merge([$stallId], $par)); foreach ($q->fetchAll() as $r) $o[] = $r; }
-    return $o;
+    return mp_rows($o, $stallId);
 }
 /** Does this Coupon Cashier work on the Barcode page? Yes when his first usable category is a Barcode one (when none is usable: when his own category is a Barcode one of the stall). */
 function user_is_barcode(int $uid, int $stallId): bool {
@@ -213,8 +248,9 @@ function stall_rows_ensure(int $stallId): void {
 }
 
 /** Barcode system: the items a user can scan and sell in his stall - every active item of his category that has a stall stock row (no sellers / menu needed). Params: [stallId]. */
-function stall_barcode_items_sql(string $extra = '', string $cat = 'nasta', string $order = ' ORDER BY i.name'): string {
+function stall_barcode_items_sql(string $extra = '', string $cat = 'nasta', ?string $order = null): string {
     if (!cat_valid($cat)) $cat = 'nasta';
+    $order ??= ' ORDER BY (SELECT MIN(mo.sort_order) FROM menu_items mo WHERE mo.menu_id = ' . today_menu_id($cat) . ' AND mo.item_id = i.id), ' . code_order_sql();   // the sequence of the ticks in the menu
     $pr = ctry_price_sql('si.stall_id'); $pk = ctry_price_sql('si.stall_id', 'i', 'pack_charge');
     return 'SELECT i.id, i.name, i.category, ' . $pr . ' AS price, i.weight, ' . $pk . ' AS pack_charge, ' . (barcode_ready() ? 'i.barcode' : 'NULL') . ' AS barcode, ' . (is_book() && isbn_ready() ? 'i.isbn' : 'NULL') . ' AS isbn, ' . (disc_ready() ? 'i.discount_pct' : '0') . ' AS discount_pct, si.stock, ' . ctry_stop_sql($pr, stopped_sql()) . ' AS stopped
             FROM items i JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?

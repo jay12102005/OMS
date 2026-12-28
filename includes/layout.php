@@ -4,6 +4,14 @@ function globe_svg(int $size = 20): string {
 }
 
 /** Export buttons (Excel / PDF / print) of a page: always in the top right corner of the page, next to the title. $btns = [[label, url, newTab?], ...] */
+/** <title> of a print page = the file name the browser gives to "Save as PDF". Every report has its own name (report, full / half, date or dates, stall, category ...) and the time at the end,
+ *  taken again at each print, so saving a report again never makes a "(1)" copy. */
+function pdf_title(string $base): string {
+    $b = preg_replace('/(\d{4})-(\d{2})-(\d{2})/', '$3-$2-$1', $base);   // 2026-12-28 -> 28-12-2026
+    $b = trim(preg_replace(['/[^\p{L}\p{M}\p{N}_.-]+/u', '/-{2,}/', '/[-_]*_[-_]*/'], ['-', '-', '_'], $b), '-_.'); $b = mb_substr($b, 0, 140);
+    return '<title>' . e($b . '_' . date('H-i-s', now_ts())) . '</title><script>(function(){var b=' . json_encode($b, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) . ';function p(n){return(n<10?"0":"")+n;}'
+        . 'window.addEventListener("beforeprint",function(){var d=new Date();document.title=b+"_"+p(d.getHours())+"-"+p(d.getMinutes())+"-"+p(d.getSeconds());});})();</script>';
+}
 function export_bar(array $btns): string {
     if (!$btns) return '';
     $h = '<div class="export-btns page-tools">';
@@ -69,7 +77,7 @@ function nav_for(array $u): array {
         case 'auditor': return [['audit', 'auditor/index.php', t('au.menu')], ['auditrep', 'auditor/report.php', t('au.report')]];
         case 'cash':  return [['cash', 'cash/index.php', t('nav.cash_collection')], ['cashrep', 'cash/report.php', t('nav.cash_report')]];
         case 'fund': return [['fundi', 'fund/index.php', t('nav.fund_issue')], ['fundc', 'fund/claim.php', t('nav.fund_claim')]];
-        case 'stock': return [['stockq', 'stock/index.php', t('nav.stock_orders')], ['stockret', 'stock/returns.php', t('nav.stock_return')], ['stockfa', 'stock/assign.php', t('nav.first_assign')], ['stockwh', 'stock/items.php', t('nav.stock_items_wh')]] + (gbhet_ready() ? [4 => ['gbhet', 'stock/bhet.php', t('gbhet.menu')]] : []) + (mfg_on() ? [5 => ['mfgo', 'stock/mfg.php', t('mfg.menu')]] + (mfg_pack_item_ready() ? [6 => ['mfgd', 'stock/direct.php', t('dpk.title')]] : []) : []);
+        case 'stock': return [['stockq', 'stock/index.php', t('nav.stock_orders')], ['stockret', 'stock/returns.php', t('nav.stock_return')], ['stockfa', 'stock/assign.php', t('nav.first_assign')], ['stockwh', 'stock/items.php', t('nav.stock_items_wh')]] + [7 => ['gsr', 'stock/report.php', t('gsr.menu')]] + (gbhet_ready() ? [4 => ['gbhet', 'stock/bhet.php', t('gbhet.menu')]] : []) + (mfg_on() ? [5 => ['mfgo', 'stock/mfg.php', t('mfg.menu')]] + (mfg_pack_item_ready() ? [6 => ['mfgd', 'stock/direct.php', t('dpk.title')]] : []) : []);
         case 'packer': $n = mfg_pack_ready() ? mfg_pack_count() : 0; return [['mfpk', 'packing/index.php', t('pack.title') . ($n ? ' (' . $n . ')' : '')]] + (mfg_pack_item_ready() ? [1 => ['mfpd', 'packing/direct.php', t('dpk.title') . (($dn = mfg_pack_count(true)) ? ' (' . $dn . ')' : '')]] : []);
         case 'maker': $n = mfg_ready() ? mfg_count('maker') : 0; return [['mfgq', 'maker/index.php', t('mfg.orders') . ($n ? ' (' . $n . ')' : '')], ['mfgs', 'maker/separate.php', t('mfg.separate')]] + (mfg_part_ready() ? [2 => ['mfgi', 'maker/internal.php', t('mfg.int')]] : []);
         case 'mgodown': $n = mfg_ready() ? mfg_count('mgodown', (int)$u['id']) : 0; return [['mgd', 'mgodown/index.php', t('mfg.combined') . ($n ? ' (' . $n . ')' : '')]] + (mfg_stock_ready() ? [1 => ['rms', 'mgodown/stock.php', t('rms.menu')], 2 => ['rma', 'mgodown/arrival.php', t('rms.arrival') . (($lw = mfg_low_count()) ? ' (' . $lw . ')' : '')], 3 => ['msr', 'mgodown/report.php', t('msr.menu')]] : []);

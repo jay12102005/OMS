@@ -16,7 +16,7 @@ $day = day_pick(); $rows = suspect_list($pdo, $me, $day); $mins = suspect_minute
 render_header(t('nav.suspect'), 'suspect');
 ?>
 <h1 class="page-title">⚠️ <?= e(t('nav.suspect')) ?></h1>
-<p class="muted small"><?= e(t('susp.note', ['time' => sprintf('%d:%02d', intdiv($mins, 60), $mins % 60)])) ?> <?= e(t(suspect_all() ? 'susp.scope_all' : 'susp.scope_own')) ?></p>
+<p class="muted small"><?= e(t('susp.note', ['time' => sprintf('%d:%02d', intdiv($mins, 60), $mins % 60)])) ?> <?= e(t(suspect_sees_all($me) ? 'susp.page_all' : 'susp.page_own')) ?></p>
 <?= day_bar($day) ?>
 <?php if ($rows): ?><input type="search" id="suSearch" class="search" placeholder="<?= e(t('susp.search_ph')) ?>" aria-label="<?= e(t('susp.search_ph')) ?>" autocomplete="off" data-upper autocapitalize="characters" spellcheck="false" style="margin:.4rem 0 .6rem;max-width:420px;width:100%">
 <p id="suNone" class="empty card" hidden><?= e(t('js.my_none')) ?></p><?php endif; ?>

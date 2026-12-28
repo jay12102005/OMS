@@ -94,10 +94,10 @@ function bk_bhet_tables(PDO $pdo): array {
     $q = $pdo->prepare('SELECT r.*, s.name AS stall_name, u.name AS by_name FROM bhet_records r JOIN stalls s ON s.id = r.stall_id JOIN users u ON u.id = r.created_by WHERE s.event_id = ? ORDER BY r.id'); $q->execute([ev()]);
     $T = []; $sum = 0.0; $n = 0;
     foreach ($q->fetchAll() as $o) {
-        $it = $pdo->prepare('SELECT item_name, price, qty FROM bhet_items WHERE bhet_id = ? ORDER BY id'); $it->execute([(int)$o['id']]); $sum += (float)$o['total_value']; $n++;
+        $it = $pdo->prepare('SELECT item_id, item_name, price, qty FROM bhet_items WHERE bhet_id = ? ORDER BY id'); $it->execute([(int)$o['id']]); $sum += (float)$o['total_value']; $n++;
         $T[] = ['title' => '#' . seq_no('bhet_records', (int)$o['id']) . ' - ' . $o['stall_name'] . ' - ' . $o['by_name'] . ' - ' . fmt_dt(strtotime($o['created_at'])) . ' - ' . money($o['total_value']),
             'head' => [t('th.item'), t('th.price'), t('th.qty'), t('bhet.th_val')], 'align' => ['L', 'R', 'R', 'R'],
-            'rows' => array_merge(array_map(fn($l) => [$l['item_name'], (float)$l['price'], (int)$l['qty'], (float)($l['qty'] * $l['price'])], $it->fetchAll()), [['c' => [t('bhet.total'), '', '', (float)$o['total_value']], 'b' => true]])];
+            'rows' => array_merge(array_map(fn($l) => [$l['item_name'], (float)$l['price'], (int)$l['qty'], (float)($l['qty'] * $l['price'])], by_code($it->fetchAll())), [['c' => [t('bhet.total'), '', '', (float)$o['total_value']], 'b' => true]])];
     }
     if ($T) array_unshift($T, ['title' => t('bhet.admin_menu'), 'head' => [t('bhet.sum', ['n' => $n]), t('th.amount')], 'align' => ['L', 'R'], 'rows' => [[t('common.total'), (float)$sum]]]);
     return $T;
@@ -105,7 +105,7 @@ function bk_bhet_tables(PDO $pdo): array {
 
 /** Stock Items: the list with the godown stock + the quantity per item (stock orders and First assign) */
 function bk_stock_tables(PDO $pdo): array {
-    $q = $pdo->prepare('SELECT name, category, warehouse_stock, is_active FROM items WHERE event_id = ? AND stock_only = 1 ORDER BY category, name'); $q->execute([ev()]);
+    $q = $pdo->prepare('SELECT name, category, warehouse_stock, is_active FROM items WHERE event_id = ? AND stock_only = 1 ORDER BY category, ' . code_order_sql('')); $q->execute([ev()]);
     $rows = array_map(fn($i) => [$i['name'], cat_valid((string)$i['category']) ? cat_name((string)$i['category']) : (string)$i['category'], (int)$i['warehouse_stock'], $i['is_active'] ? t('common.active') : t('users.disabled')], $q->fetchAll());
     $T = []; if ($rows) $T[] = ['title' => t('nav.stock_items'), 'head' => [t('th.item'), t('cat.category'), t('so.available'), t('th.status')], 'align' => ['L', 'L', 'R', 'L'], 'rows' => $rows];
     if (sil_ready()) {
@@ -116,8 +116,8 @@ function bk_stock_tables(PDO $pdo): array {
             $q = $pdo->prepare('SELECT si.name sname, f.item_name fname, SUM(f.qty) n FROM stock_assign_for f JOIN stock_first_assign a ON a.id = f.assign_id JOIN stalls s ON s.id = a.stall_id JOIN items si ON si.id = a.item_id WHERE s.event_id = ? GROUP BY si.name, f.item_name'); $q->execute([ev()]);
             foreach ($q->fetchAll() as $r) $rep[$r['sname']][$r['fname']]['a'] = (int)$r['n'];
         }
-        ksort($rep); $rows = [];
-        foreach ($rep as $sn => $by) { ksort($by); $to = 0; $ta = 0; foreach ($by as $fn => $x) { $o = $x['o'] ?? 0; $a = $x['a'] ?? 0; $to += $o; $ta += $a; $rows[] = [$sn, $fn, $o, $a, $o + $a]; } $rows[] = ['c' => [$sn . ' - ' . t('common.total'), '', $to, $ta, $to + $ta], 'b' => true]; }
+        uksort($rep, fn($x, $y) => code_name_cmp((string)$x, (string)$y)); $rows = [];
+        foreach ($rep as $sn => $by) { uksort($by, fn($x, $y) => code_name_cmp((string)$x, (string)$y)); $to = 0; $ta = 0; foreach ($by as $fn => $x) { $o = $x['o'] ?? 0; $a = $x['a'] ?? 0; $to += $o; $ta += $a; $rows[] = [$sn, $fn, $o, $a, $o + $a]; } $rows[] = ['c' => [$sn . ' - ' . t('common.total'), '', $to, $ta, $to + $ta], 'b' => true]; }
         if ($rows) $T[] = ['title' => t('sf.report'), 'head' => [t('so.f_item'), t('sf.for'), t('sf.by_order'), t('sf.by_assign'), t('common.total')], 'align' => ['L', 'L', 'R', 'R', 'R'], 'rows' => $rows];
     }
     return $T;

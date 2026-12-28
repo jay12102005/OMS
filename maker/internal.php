@@ -8,7 +8,7 @@ if ($ok) {
     // one row per item: everything that came in (+), everything that was used (-) and what is left
     $q = $pdo->prepare('SELECT i.stock, b.name, b.barcode, b.unit, b.alt_unit, COALESCE(l.plus, 0) AS plus, COALESCE(l.minus, 0) AS minus FROM mfg_internal i JOIN bom_items b ON b.id = i.bom_item_id
         LEFT JOIN (SELECT bom_item_id, SUM(GREATEST(qty, 0)) AS plus, SUM(GREATEST(-qty, 0)) AS minus FROM mfg_internal_log WHERE event_id = ? AND maker_id = ? GROUP BY bom_item_id) l ON l.bom_item_id = i.bom_item_id
-        WHERE i.event_id = ? AND i.maker_id = ? ORDER BY b.name'); $q->execute([ev(), (int)$me['id'], ev(), (int)$me['id']]); $rows = $q->fetchAll();
+        WHERE i.event_id = ? AND i.maker_id = ? ORDER BY ' . code_order_sql('b.')); $q->execute([ev(), (int)$me['id'], ev(), (int)$me['id']]); $rows = $q->fetchAll();
 }
 render_header(t('mfg.int'), 'mfgi');
 ?>

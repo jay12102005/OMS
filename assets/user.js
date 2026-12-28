@@ -74,6 +74,8 @@
       + COUPONS.map(p => { const n = cc[p.id] || 0; return `<div class="cp-card ${n ? 'on' : ''}"><button type="button" class="cp-add" data-cc="${p.id}" data-d="1" ${K > g ? '' : 'disabled'}><span class="cp-name">${esc(p.name)}</span>${n ? `<span class="cp-n">${n}</span>` : ''}</button>${n ? `<button type="button" class="cp-sub" data-cc="${p.id}" data-d="-1" aria-label="−">−</button>` : ''}</div>`; }).join('') + `</div>`;
   }
 
+  // items with more than one price: a line of the cart is a key of mp ("12" or "12@60"), see OMS.multiPrice
+  const mp = OMS.multiPrice({item: id => byId[id], cart: () => cart, left: LEFT, skey: SK || '_', render: () => render()});
   let pack = {};   // item id -> true when the user ticked packaging
   try { pack = JSON.parse(sessionStorage.getItem('oms_pack' + SK) || '{}'); } catch (e) {}
   let lastOrder = null, placing = false, lastStockJson = JSON.stringify([ITEMS, COMBOS, PAGE.gives || []]);
@@ -97,13 +99,14 @@
       else if (cart[k] > i.stock) { cart[k] = i.stock; changed = true; }
     });
     Object.keys(pack).forEach(k => { if (!cart[k] || !byId[k] || !(byId[k].pack_charge > 0)) { delete pack[k]; changed = true; } });
+    if (mp.fit()) changed = true;
     if (changed) save();
     return changed;
   }
 
   // An order whose answer was lost: pressing the button again with the same cart is the SAME order, not a second one. It is kept in the tab like the cart itself,
   // so it is still the same order after the page was refreshed (the order number of the try, the payment type and the cart it belongs to).
-  const TK = 'oms_try' + SK, cartKey = () => JSON.stringify([cart, pack]);
+  const TK = 'oms_try' + SK, cartKey = () => JSON.stringify(mp.any() ? [cart, pack, mp.sig()] : [cart, pack]);
   let lastTry = null;
   const setTry = v => { lastTry = v; try { if (v) sessionStorage.setItem(TK, JSON.stringify(v)); else sessionStorage.removeItem(TK); } catch (e) {} };
   try { lastTry = JSON.parse(sessionStorage.getItem(TK) || 'null'); } catch (e) {}
@@ -111,12 +114,13 @@
   if (lastTry) { const p = [...document.querySelectorAll('input[name="payment"]')].find(x => x.value === lastTry.pay); if (p) p.checked = true; }   // the cart stays exactly as it was sent (its own packets may already be counted in the stock)
   else clampCart();
 
-  function change(id, delta) {
-    const i = byId[id]; if (!i) return;
+  function change(key, delta) {   // key = item id, or item id @ price
+    const id = mp.id(key), i = byId[id]; if (!i) return;
+    mp.release(); delta = Math.max(delta, -mp.qty(key));
     let n = (cart[id] || 0) + delta;
     if (delta > 0 && i.stopped) return toast(t(i.stopped === 2 ? 'api.no_price' : 'api.item_stopped', {name: i.name}), 'error');
     if (delta > 0 && n > i.stock) return toast(t('js.only_n', {name: i.name, n: i.stock}), 'error');
-    n = Math.min(999, n);
+    n = Math.min(999, n); mp.add(key, n - (cart[id] || 0));
     if (n <= 0) { delete cart[id]; delete pack[id]; } else cart[id] = n;
     if (!Object.keys(cart).length) setTry(null);   // emptied: what comes now is another customer, never the order whose answer was lost (else two customers get one code)
     if (shownCode) setCode('');                      // the next customer started: the code of the customer before goes away
@@ -124,11 +128,11 @@
   }
 
   // the quantity can be typed too (200 pieces = no 200 taps)
-  const qb = OMS.qtyBox([el.lines], {totals: [el.amt], redraw: () => renderCart(), set: (id, d) => { const n = (cart[id] || 0) + d; change(id, d); return (cart[id] || 0) === Math.max(0, n); }});
+  const qb = OMS.qtyBox([el.lines], {totals: [el.amt], redraw: () => renderCart(), set: (k, d) => { const n = mp.qty(k) + d; change(k, d); return mp.qty(k) === Math.max(0, n); }});
 
   // the round button of a combo: all its books at once
   const cbAll = OMS.comboAll({combos: () => COMBOS, item: id => byId[id], cart: () => cart, done: () => {
-    Object.keys(pack).forEach(k => { if (!cart[k]) delete pack[k]; });
+    mp.fit(); Object.keys(pack).forEach(k => { if (!cart[k]) delete pack[k]; });
     if (!Object.keys(cart).length) setTry(null);
     if (shownCode) setCode('');
     save(); render();
@@ -142,7 +146,8 @@
   };
 
   // Item card = one button: every click adds 1 quantity to the cart (count in the card corner + in the summary)
-  const cardHtml = (i, inGroup) => {
+  const cardHtml = (it, inGroup) => {
+    const key = mp.pick(it.id), i = mp.at(key) || it;   // the price picked on the card
     const n = cart[i.id] || 0, out = i.stock < 1 || !!i.stopped;
     const g = inGroup && typeof inGroup === 'object' ? inGroup : null;
     const alone = i.discount_pct > 0 ? `<s class="muted small">${money(i.price)}</s> ${money(sp(i))} <span class="badge b-green">−${+i.discount_pct}%</span>` : money(i.price);
@@ -150,14 +155,14 @@
     const price = !BOOK ? `<span class="item-price">${money(i.price)}</span>`
       : g ? `<span class="item-price">${g.disc > 0 ? `<s class="muted small">${money(i.price)}</s> ${money(piece(i, g))} <span class="badge b-green">🎁 −${+g.disc}%</span>` : money(i.price)}</span><span class="item-alone muted small">${esc(t('js.combo_alone'))}: ${alone}</span>${rq}`
       : `<span class="item-price">${alone}</span>`;
-    return `<button type="button" class="item-card ${n ? 'in-cart' : ''} ${out ? 'is-out' : ''}" data-act="inc" data-id="${i.id}" ${out ? 'disabled' : ''}
+    return mp.card(i, `<button type="button" class="item-card ${n ? 'in-cart' : ''} ${out ? 'is-out' : ''}" data-act="inc" data-id="${key}" ${out ? 'disabled' : ''}
           aria-label="${esc(t('shop.add_aria', {name: i.name}) + (n ? ', ' + t('shop.in_cart', {n}) : ''))}">
         ${n ? `<span class="item-count">${n}</span>` : ''}
         ${(i.counters || []).length ? `<span class="item-counter">${esc((i.counters.length > 1 ? t('th.counters') : t('th.counter')) + ' ' + i.counters.join(', '))}</span>` : ''}
         <span class="item-name">${esc(i.name)}</span>
         ${price}
         ${stockTag(i.stock, i.stopped, i.stall_stock ?? i.stock, i.unsold || 0)}
-      </button>`;
+      </button>`);
   };
   // a cashier with several categories: the items are shown category by category (a heading + its items), not mixed
   const MULTI = PAGE.catn && Object.keys(PAGE.catn).length > 1;
@@ -166,6 +171,7 @@
     return its.length ? `<div class="grp-head cat-head"><b>${esc(PAGE.catn[c])}</b></div><div class="grp-items">${its.map(i => cardHtml(i, false)).join('')}</div>` : '';
   }).join('');
   function renderItems() {
+    if (mp.hold()) return;
     const q = el.search.value.trim().toLowerCase();
     const list = ITEMS.filter(i => i.name.toLowerCase().includes(q));
     if (!BOOK || !COMBOS.length) {
@@ -186,34 +192,36 @@
   }
 
   function renderCart() {
-    const ids = Object.keys(cart);
+    if (mp.hold()) return;
+    const pos = {}; ITEMS.forEach((i, n) => { pos[i.id] = n; }); const ids = Object.keys(cart).sort((a, b) => (pos[a] ?? 1e9) - (pos[b] ?? 1e9)).flatMap(id => mp.keys(id));   // the summary in the sequence of the list (barcode)
     let tq = 0, tw = 0, ta = 0, ls = 0;   // ls = the same cart at list prices (for the 'you saved' line)
     const sel = {};   // group id -> split result
     if (BOOK) COMBOS.forEach(g => { if (g.items.some(x => cart[x.item_id])) { const sc0 = split(g); if (sc0.k > 0) sel[g.id] = sc0; } });   // only the combos that are really formed are shown; the rest is sold as plain items
     const outRows = [];   // Book: pieces sold outside the combo, shown below the combo block
-    const qtyBtns = (id, n, i, shown = n) => `<div class="qty qty-sm"><button data-act="dec" data-id="${id}" aria-label="${esc(t('sum.dec'))}">−</button>${qb.html(id, shown, n)}<button data-act="inc" data-id="${id}" aria-label="${esc(t('sum.inc'))}" ${n >= i.stock ? 'disabled' : ''}>+</button></div>`;
-    const seen = {}, totIn = id => COMBOS.reduce((s, g) => s + ((sel[g.id] && sel[g.id].inn[id]) || 0), 0);
-    const line = (id, g) => {
-      const i = byId[id], n = cart[id];
+    const qtyBtns = (id, n, i, shown = n) => `<div class="qty qty-sm"><button data-act="dec" data-id="${id}" aria-label="${esc(t('sum.dec'))}">−</button>${qb.html(id, shown, n)}<button data-act="inc" data-id="${id}" aria-label="${esc(t('sum.inc'))}" ${(cart[i.id] || 0) >= i.stock ? 'disabled' : ''}>+</button></div>`;
+    const dist = {}; if (BOOK) Object.keys(cart).forEach(id => Object.assign(dist, mp.spread(id, COMBOS.filter(g => sel[g.id]).map(g => [g.id, sel[g.id].inn[id] || 0]))));   // the pieces of every line inside every combo
+    const seen = {}, inOf = (g, id) => (dist[id] || {})[g.id] || 0, totIn = id => Object.values(dist[id] || {}).reduce((a, b) => a + b, 0);
+    const line = (id, g) => {   // id = the key of the line
+      const i = mp.at(id), n = mp.qty(id);
       if (g) {   // item of a combo group (it can be in several groups): the part inside THIS combo at the group discount, the rest at the item's own discount
-        const inC = (sel[g.id].inn[id] || 0), tin = totIn(id), out = n - tin, pp = pk(i), pin = piece(i, g) + pp, pout = sp(i) + pp, hasPk = i.pack_charge > 0, first = !seen[id];
+        const inC = inOf(g, id), tin = totIn(id), out = n - tin, pp = pk(i), pin = piece(i, g) + pp, pout = sp(i) + pp, hasPk = i.pack_charge > 0, first = !seen[id];
         const disc = i.discount_pct > 0 ? ' (−' + (+i.discount_pct) + '%)' : '';
         if (first) {
           seen[id] = 1; tq += n; tw += n * i.weight; ta += out * pout; ls += n * (i.price + pp);
           // the pieces OUTSIDE every combo (leftover or the item's combo count is used up) are shown as a separate line, with the item's own discount
-          if (out > 0) outRows.push(`<div class="cart-line cart-out"><div class="cl-name">${esc(i.name)} <span class="badge b-grey">${esc(t('js.out_combo'))}</span><small>${money(pout)} × ${out}${disc}</small></div>${qtyBtns(id, n, i, out)}<div class="cl-total">${money(out * pout)}</div></div>`);
+          if (out > 0) outRows.push(`<div class="cart-line cart-out"><div class="cl-name">${esc(i.name)} <span class="badge b-grey">${esc(t('js.out_combo'))}</span><small>${money(pout)} × ${out}${disc}</small>${inC ? '' : mp.line(id)}</div>${qtyBtns(id, n, i, out)}<div class="cl-total">${money(out * pout)}</div></div>`);
         }
         ta += inC * pin;
         if (!inC) return '';
-        const packLbl = hasPk && first ? `<label class="pack-chk"><input type="checkbox" data-pack="${id}" ${pack[id] ? 'checked' : ''}> 📦 ${esc(t('sum.pack', {amt: money(i.pack_charge)}))}</label>` : '';
+        const packLbl = hasPk && first ? `<label class="pack-chk"><input type="checkbox" data-pack="${i.id}" ${pack[i.id] ? 'checked' : ''}> 📦 ${esc(t('sum.pack', {amt: money(i.pack_charge)}))}</label>` : '';
         return `<div class="cart-line">
-          <div class="cl-name">${esc(i.name)} <span class="badge b-green">🎁 ${esc(t('js.in_combo'))}</span><small>${money(pin)} × ${inC}${out ? ' · ' + n + ' = ' + tin + ' 🎁 + ' + out : ''}${first ? wtSep(i.weight * n) : ''}</small>${packLbl}</div>
+          <div class="cl-name">${esc(i.name)} <span class="badge b-green">🎁 ${esc(t('js.in_combo'))}</span><small>${money(pin)} × ${inC}${out ? ' · ' + n + ' = ' + tin + ' 🎁 + ' + out : ''}${first ? wtSep(i.weight * n) : ''}</small>${mp.line(id)}${packLbl}</div>
           ${qtyBtns(id, n, i, inC)}<div class="cl-total">${money(inC * pin)}</div></div>`;
       }
       const up = unitPrice(i), hasPack = i.pack_charge > 0;
       tq += n; tw += n * i.weight; ta += n * up; ls += n * (i.price + pk(i));
       return `<div class="cart-line">
-        <div class="cl-name">${esc(i.name)}<small>${money(up)} × ${n}${wtSep(i.weight * n)}</small>${hasPack ? `<label class="pack-chk"><input type="checkbox" data-pack="${id}" ${pack[id] ? 'checked' : ''}> 📦 ${esc(t('sum.pack', {amt: money(i.pack_charge)}))}</label>` : ''}</div>
+        <div class="cl-name">${esc(i.name)}<small>${money(up)} × ${n}${wtSep(i.weight * n)}</small>${mp.line(id)}${hasPack ? `<label class="pack-chk"><input type="checkbox" data-pack="${i.id}" ${pack[i.id] ? 'checked' : ''}> 📦 ${esc(t('sum.pack', {amt: money(i.pack_charge)}))}</label>` : ''}</div>
         ${qtyBtns(id, n, i)}<div class="cl-total">${money(up * n)}</div>
       </div>`;
     };
@@ -222,7 +230,7 @@
       if (!sel[g.id]) return;
       const sc = sel[g.id];
       h += `<div class="grp-cart"><div class="grp-cart-h">🎁 <b>${esc(g.name)}</b> <span class="badge b-green">${esc(t('js.combo_pick', {n: g.pick, d: +g.disc}))}</span></div>`
-        + g.items.filter(x => cart[x.item_id] && sel[g.id].inn[x.item_id]).map(x => line(String(x.item_id), g)).join('')
+        + g.items.flatMap(x => cart[x.item_id] ? mp.keys(x.item_id).filter(k => inOf(g, k)) : []).map(k => line(k, g)).join('')
         + `<div class="grp-note">${sc.k ? esc(t('js.combo_formed', {n: sc.k})) : esc(g.items.some(x => x.req) ? t('js.combo_need_req', {n: g.pick, items: g.items.filter(x => x.req).map(x => x.name).join(', ')}) : t('js.combo_need', {n: g.pick}))}${sc.left && sc.k ? ' · ' + esc(t('js.combo_left', {n: sc.left})) : ''}</div></div>`;
     });
     h += outRows.join('');
@@ -275,7 +283,7 @@
 
   el.place.addEventListener('click', async () => {
     if (placing || !qb.flush()) return;
-    const lines = Object.keys(cart).map(id => ({id: +id, qty: cart[id]}));
+    const lines = mp.send();
     const combos = BOOK ? ccBuild() : [];
     if (!lines.length) return toast(t('js.cart_empty'), 'error');
     const payment = document.querySelector('input[name="payment"]:checked')?.value;
@@ -290,7 +298,7 @@
       const r = await postSafe(API + '?action=place' + QS, {...body, rid: lastTry.rid});
       setTry(null); if (tb) tb.value = '';
       lastOrder = r.order; setCode(lastOrder.code);   // the same code as on the printed coupon
-      cart = {}; pack = {}; cc = {}; gv.clear(); save();
+      cart = {}; pack = {}; cc = {}; mp.clear(); gv.clear(); save();
       el.print.disabled = false;
       el.placed.hidden = false;
       el.placed.innerHTML = t('js.placed', {code: esc(lastOrder.code), amount: money(lastOrder.total_amount), pay: t('pay.' + lastOrder.payment)});

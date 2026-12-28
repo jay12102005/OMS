@@ -30,6 +30,8 @@ function evb_sheets(): array {
         'Stall stock'       => ['stall_items',       "SELECT si.*, i.name AS item_name FROM stall_items si JOIN items i ON i.id = si.item_id WHERE i.event_id = ?"],
         'Countries'         => ['countries',         'SELECT * FROM countries WHERE event_id = ?'],
         'Item prices'       => ['item_prices',       'SELECT p.*, i.name AS item_name FROM item_prices p JOIN items i ON i.id = p.item_id WHERE i.event_id = ?'],
+        'Godown stock log'  => ['godown_log', 'SELECT g.*, i.name AS item_name FROM godown_log g LEFT JOIN items i ON i.id = g.item_id WHERE g.event_id = ?'],
+        'Item multi prices' => ['item_multi_prices', 'SELECT p.*, i.name AS item_name FROM item_multi_prices p JOIN items i ON i.id = p.item_id WHERE i.event_id = ?'],
         'Item sellers'      => ['item_sellers',      "SELECT x.*, i.name AS item_name FROM item_sellers x JOIN items i ON i.id = x.item_id WHERE i.event_id = ?"],
         'Menus'             => ['menus',             'SELECT * FROM menus WHERE event_id = ?'],
         'Menu items'        => ['menu_items',        "SELECT x.* FROM menu_items x JOIN menus m ON m.id = x.menu_id WHERE m.event_id = ?"],

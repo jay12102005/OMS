@@ -34,7 +34,7 @@ if ($ok && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("INSERT INTO mfg_orders (event_id, kind, status, created_by) VALUES (?, 'direct', 'waiting', ?)")->execute([ev(), $u]); $oid = (int)$pdo->lastInsertId();
                 $pdo->prepare("INSERT INTO mfg_order_items (order_id, item_id, item_name, unit, req_qty, qty) VALUES (?,?,?,?,0,0)")->execute([$oid, $id, $items[$id]['name'], is_book() ? 'pcs' : 'kg']);   /* Book stall: no weight, counted in pieces */
                 if ($nr && $note !== null) $pdo->prepare('UPDATE mfg_order_items SET note = ? WHERE order_id = ?')->execute([$note, $oid]);
-                if ($n > 0) { $pdo->prepare('UPDATE mfg_order_items SET out_qty = ?, out_weight = ? WHERE order_id = ?')->execute([$n, is_book() ? null : $it['weight'], $oid]); $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock - ? WHERE id = ? AND event_id = ?')->execute([$n, $id, ev()]); }
+                if ($n > 0) { $pdo->prepare('UPDATE mfg_order_items SET out_qty = ?, out_weight = ? WHERE order_id = ?')->execute([$n, is_book() ? null : $it['weight'], $oid]); $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock - ? WHERE id = ? AND event_id = ?')->execute([$n, $id, ev()]); wh_log($pdo, (int)$id, $n, 'out'); }
                 $pdo->commit(); flash(t('dpk.sent', ['id' => $oid]) . ($n > 0 ? ' ' . t('dpk.out', ['n' => $n]) : ''));
             }
         } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); error_log('[OMS direct packing] ' . $e->getMessage()); flash(t('api.server'), 'error'); }

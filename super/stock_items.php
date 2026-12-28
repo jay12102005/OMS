@@ -31,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'qty') {   // quantity into the godown
         $q = trim((string)($_POST['qty'] ?? ''));
         if (!preg_match('/^\d{1,7}$/', $q) || (int)$q < 1) flash(t('items.err_restock'), 'error');
-        else { $r = $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ? AND stock_only = 1'); $r->execute([(int)$q, $id, ev()]); flash($r->rowCount() ? t('items.restocked', ['n' => (int)$q]) : t('err.access_denied'), $r->rowCount() ? 'success' : 'error'); }
+        else { $pdo->beginTransaction(); $r = $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ? AND stock_only = 1'); $r->execute([(int)$q, $id, ev()]); if ($r->rowCount()) wh_log($pdo, $id, (int)$q, 'in'); $pdo->commit(); flash($r->rowCount() ? t('items.restocked', ['n' => (int)$q]) : t('err.access_denied'), $r->rowCount() ? 'success' : 'error'); }
     } elseif ($action === 'links' && sil_ready()) {   // the items this stock item is used for (same event and category, normal items only)
         $st = $pdo->prepare('SELECT category FROM items WHERE id = ? AND event_id = ? AND stock_only = 1'); $st->execute([$id, ev()]); $sc = $st->fetchColumn();
         if ($sc === false) flash(t('err.access_denied'), 'error');
@@ -49,14 +49,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('super/stock_items.php');
 }
 
-$items = $pdo->query('SELECT id, name, price, category, warehouse_stock, is_active' . (pred_ready() ? ', stock_prediction' : ', NULL AS stock_prediction') . ' FROM items WHERE event_id = ' . ev() . ' AND stock_only = 1 ORDER BY is_active DESC, name')->fetchAll();
+$items = $pdo->query('SELECT id, name, price, category, warehouse_stock, is_active' . (pred_ready() ? ', stock_prediction' : ', NULL AS stock_prediction') . ' FROM items WHERE event_id = ' . ev() . ' AND stock_only = 1 ORDER BY is_active DESC, ' . code_order_sql(''))->fetchAll();
 $byCat = []; foreach ($items as $i) $byCat[$i['category']][] = $i;
 // items a stock item is used for + the normal items of each category (to tick)
 $linked = []; $normal = [];
 if (sil_ready()) {
     $q = $pdo->prepare('SELECT l.stock_item_id, l.item_id FROM stock_item_links l JOIN items s ON s.id = l.stock_item_id WHERE s.event_id = ?'); $q->execute([ev()]);
     foreach ($q->fetchAll() as $r) $linked[(int)$r['stock_item_id']][(int)$r['item_id']] = true;
-    $q = $pdo->prepare('SELECT id, name, category, is_active FROM items WHERE event_id = ? AND stock_only = 0 ORDER BY name'); $q->execute([ev()]);
+    $q = $pdo->prepare('SELECT id, name, category, is_active FROM items WHERE event_id = ? AND stock_only = 0 ORDER BY ' . code_order_sql('')); $q->execute([ev()]);
     foreach ($q->fetchAll() as $r) $normal[$r['category']][] = $r;
 }
 // report: the quantity ordered per item (stock_order_for), by date and stall
@@ -80,9 +80,9 @@ if (sil_ready()) {
         $q->execute($p2);
         foreach ($q->fetchAll() as $r) { $rep[(int)$r['sid']]['name'] = $r['sname']; $rep[(int)$r['sid']]['by'][$r['fname']]['a'] = (int)$r['n']; }
     }
-    uasort($rep, fn($x, $y) => strcasecmp($x['name'], $y['name']));
+    foreach ($rep as $k => $v) $rep[$k]['id'] = (int)$k;   $rep = $rep ? array_column(by_code(array_values($rep), 'id'), null, 'id') : [];
     foreach ($rep as $k => $v) {
-        ksort($v['by']); $rows = [];
+        uksort($v['by'], fn($x, $y) => code_name_cmp((string)$x, (string)$y)); $rows = [];
         foreach ($v['by'] as $nm => $x) $rows[] = ['fname' => $nm, 'o' => $x['o'] ?? 0, 'a' => $x['a'] ?? 0, 'n' => ($x['o'] ?? 0) + ($x['a'] ?? 0)];
         $rep[$k]['rows'] = $rows; $rep[$k]['total'] = array_sum(array_column($rows, 'n'));
         $rep[$k]['to'] = array_sum(array_column($rows, 'o')); $rep[$k]['ta'] = array_sum(array_column($rows, 'a'));

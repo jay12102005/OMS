@@ -17,7 +17,7 @@ if ($ready && isset($_GET['photo'])) bhet_send_photo((int)$_GET['photo'], $sid);
 $cats = stall_cats($sid);   // every category (an OFF category can also have a menu, without Serving)
 $data = []; $byId = [];
 foreach ($cats as $c) {
-    $q = $pdo->prepare((cat_is_barcode($c, $sid) || !cat_is_on($c, $sid) || dn_on($sid)) ? stall_barcode_items_sql('', $c) : stall_sale_items_sql(SALE_ITEMS_ORDER, $c)); $q->execute([$sid]);
+    $q = $pdo->prepare((cat_is_barcode($c, $sid) || !cat_is_on($c, $sid) || dn_on($sid)) ? stall_barcode_items_sql('', $c, ' ORDER BY ' . code_order_sql()) : stall_sale_items_sql(' ORDER BY ' . code_order_sql(), $c)); $q->execute([$sid]);
     $rows = $q->fetchAll();
     if (!$rows) continue;
     $data[$c] = $rows; foreach ($rows as $r) $byId[(int)$r['id']] = $r;
@@ -123,7 +123,7 @@ render_stall_bar($me, $stall, 'bhet');
   <h2><?= e(t('bhet.history')) ?></h2>
 <?= day_bar($day) ?>
   <?php if (!$hist): ?><p class="empty"><?= e(t('bhet.none')) ?></p><?php endif; ?>
-  <?php if ($hist): $hi = []; $iq = $pdo->query('SELECT * FROM bhet_items WHERE bhet_id IN (' . implode(',', array_map('intval', array_column($hist, 'id'))) . ') ORDER BY id'); foreach ($iq->fetchAll() as $x) $hi[$x['bhet_id']][] = $x; ?>
+  <?php if ($hist): $hi = []; $iq = $pdo->query('SELECT * FROM bhet_items WHERE bhet_id IN (' . implode(',', array_map('intval', array_column($hist, 'id'))) . ') ORDER BY id'); foreach (by_code($iq->fetchAll()) as $x) $hi[$x['bhet_id']][] = $x; ?>
   <div class="bh-hist">
     <?php foreach ($hist as $h): ?>
     <div class="bh-rec"><a href="<?= e(url('stall/bhet.php?photo=' . (int)$h['id'] . ($me['role'] === 'super_admin' ? '&stall=' . $sid : ''))) ?>" target="_blank"><img loading="lazy" src="<?= e(url('stall/bhet.php?photo=' . (int)$h['id'] . ($me['role'] === 'super_admin' ? '&stall=' . $sid : ''))) ?>" alt=""></a>

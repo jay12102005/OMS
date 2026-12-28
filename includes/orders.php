@@ -38,7 +38,7 @@ function seller_pending_items(PDO $pdo, int $sellerId): array {
     $ids = seller_day_items($pdo, $sellerId, business_date());
     $own = order_cross_on() ? '' : ' AND o.stall_id = (SELECT us.stall_id FROM users us WHERE us.id = ' . $sellerId . ')';
     $q = $pdo->prepare('SELECT i.id, i.name, i.category, ' . (barcode_ready() ? 'i.barcode' : 'NULL') . ' AS code, x.qty FROM (SELECT oi.item_id, SUM(oi.qty - oi.delivered_qty) AS qty FROM order_items oi JOIN orders o ON o.id = oi.order_id
-        WHERE ' . order_event_sql('o') . suspect_not_order_sql('o') . $own . " AND o.created_at >= ? AND oi.item_id IN ($ids) AND " . (order_items_has_is_open() ? 'oi.is_open = 1' : 'oi.delivered_qty < oi.qty') . ' GROUP BY oi.item_id) x JOIN items i ON i.id = x.item_id ORDER BY x.qty DESC, i.name');
+        WHERE ' . order_event_sql('o') . suspect_not_order_sql('o') . $own . " AND o.created_at >= ? AND oi.item_id IN ($ids) AND " . (order_items_has_is_open() ? 'oi.is_open = 1' : 'oi.delivered_qty < oi.qty') . ' GROUP BY oi.item_id) x JOIN items i ON i.id = x.item_id ORDER BY ' . code_order_sql());
     $q->execute([today_start()]); $out = [];
     foreach ($q->fetchAll() as $r) { $c = (string)$r['category']; $out[$c] = $out[$c] ?? ['cat' => cat_name($c), 'qty' => 0, 'items' => []]; $out[$c]['qty'] += (int)$r['qty']; $out[$c]['items'][] = ['name' => $r['name'], 'code' => (string)$r['code'], 'qty' => (int)$r['qty']]; }
     $s = []; foreach (cat_all() as $c) if (isset($out[$c])) { $s[] = $out[$c]; unset($out[$c]); }
@@ -92,7 +92,7 @@ function fetch_orders(PDO $pdo, string $where = '1=1', array $params = [], strin
         $st->execute($ids);
     }
     $itemsByOrder = []; $itemIds = [];
-    foreach ($st->fetchAll() as $it) { $itemsByOrder[$it['order_id']][] = $it; $itemIds[] = $it['id']; }
+    foreach (by_code($st->fetchAll()) as $it) { $itemsByOrder[$it['order_id']][] = $it; $itemIds[] = $it['id']; }
 
     $dels = [];
     if ($itemIds) {

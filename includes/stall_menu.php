@@ -1,6 +1,6 @@
 <?php
 /**
- * Stall Admin makes the menu of HIS OWN stall (Settings > Menu time > Menu permission ON).
+ * Stall Admin makes the menu of HIS OWN stall (Settings > Menu time > Menu permission ON and his stall is ticked).
  * The form is the Super Admin's own menu form (stall/items.php) opened in "stall mode": only the menu part, only his stall, only the items the Super Admin made;
  * stock stays with the Super Admin. A stall menu is a menus row with stall_id = his stall (Super Admin's menu = stall_id 0).
  * A stall that has its OWN menu for a day uses it; every other stall uses the Super Admin's menu (today_menu_id).
@@ -8,7 +8,7 @@
  */
 require_once __DIR__ . '/items.php';
 
-function smk_can(array $me): bool { return ($me['role'] ?? '') === 'stall_admin' && smk_perm_on(); }
+function smk_can(array $me): bool { return ($me['role'] ?? '') === 'stall_admin' && smk_stall_ok((int)($me['stall_id'] ?? 0)); }
 
 /**
  * Is this day closed for the one who wants to make the menu? Returns [lang key, params] or null.

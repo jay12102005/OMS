@@ -66,9 +66,9 @@ if ($ready) {
     if ($edit && !(int)($edit['lines'][0]['is_main'] ?? 1)) array_unshift($form['lines'], ['b' => 0, 'q' => '']);   // made with other recipes only: the main item box stays empty
     if (isset($_SESSION['rcp_old'])) { $o = $_SESSION['rcp_old']; unset($_SESSION['rcp_old']); if ($o['id'] === $form['id']) $form = $o; }
     $used = array_column($form['lines'], 'b');
-    $q = $pdo->prepare('SELECT id, name, category, price' . (barcode_ready() ? ', barcode' : ', NULL AS barcode') . ' FROM items WHERE event_id = ? AND stock_only = 0 AND (is_active = 1 OR id = ?) ORDER BY name'); $q->execute([ev(), $form['item']]);
+    $q = $pdo->prepare('SELECT id, name, category, price' . (barcode_ready() ? ', barcode' : ', NULL AS barcode') . ' FROM items WHERE event_id = ? AND stock_only = 0 AND (is_active = 1 OR id = ?) ORDER BY ' . code_order_sql('')); $q->execute([ev(), $form['item']]);
     foreach ($q->fetchAll() as $r) if (cat_valid((string)$r['category'])) $products[] = ['id' => (int)$r['id'], 'name' => $r['name'], 'code' => (string)$r['barcode'], 'sub' => cat_name((string)$r['category']) . ' · ' . money($r['price']), 'rid' => $rOf[(int)$r['id']] ?? 0];
-    $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ? ORDER BY name'); $q->execute([ev()]);
+    $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ? ORDER BY ' . code_order_sql('')); $q->execute([ev()]);
     foreach ($q->fetchAll() as $r) if (isset(bom_cats()[$r['cat_key']]) && ((int)$r['is_active'] === 1 || in_array((int)$r['id'], $used, true))) $bom[] = ['id' => (int)$r['id'], 'name' => $r['name'], 'code' => (string)$r['barcode'], 'sub' => cat_name((string)$r['cat_key']), 'unit' => bom_unit(bom_final_unit($r))];
     $flat = []; foreach ($recipes as $rid => $r) $flat[$rid] = bom_flat($recipes, $rid);
     if ($multi) foreach ($recipes as $rid => $r) if ($flat[$rid] && !($form['id'] && bom_inside($recipes, $rid, $form['id'])))   // the ready recipes can be used like an item; not itself and not one that is made with it

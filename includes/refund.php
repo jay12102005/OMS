@@ -48,7 +48,7 @@ function refund_group_orders(PDO $pdo, array $o, bool $lock = false): array {
 /** Lines of all given orders (each line keeps its order_id) */
 function refund_group_lines(PDO $pdo, array $orders, bool $lock = false): array {
     $ids = array_map(fn($x) => (int)$x['id'], $orders);
-    $st = $pdo->prepare('SELECT * FROM order_items WHERE order_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY order_id, id' . ($lock ? ' FOR UPDATE' : '')); $st->execute($ids); return $st->fetchAll();
+    $st = $pdo->prepare('SELECT * FROM order_items WHERE order_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY order_id, id' . ($lock ? ' FOR UPDATE' : '')); $st->execute($ids); return $lock ? $st->fetchAll() : by_code($st->fetchAll(), 'item_id', 'order_id');
 }
 
 /** Packets of each line that a SELLER (Serving) has already given to the customer: order_item_id => packets. Those can not be refunded any more.

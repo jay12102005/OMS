@@ -6,7 +6,7 @@ $me = require_login(['stock']);
 $pdo = db(); $canAdd = !gd_add_locked();   // Settings > Godown reset: OFF = the Godown admin adds the godown stock himself
 $list = "SELECT i.id, i.name, " . item_code_sel() . "i.category, i.stock_only, i.warehouse_stock, " . (pred_ready() ? 'i.stock_prediction' : 'NULL AS stock_prediction') . " FROM items i
          WHERE i.event_id = " . ev() . " AND i.is_active = 1 AND (i.stock_only = 1 OR (" . in_menu_from_today_sql() . " AND (" . off_cats_sql('i.category') . " OR " . dn_event_cats_sql('i.category') . " OR EXISTS (SELECT 1 FROM item_sellers x JOIN users u ON u.id = x.seller_id AND u.is_active = 1 AND u.stall_id IS NOT NULL WHERE x.item_id = i.id)" . (menu_alloc_ready() ? " OR EXISTS (SELECT 1 FROM menu_item_sellers mis JOIN menus mm ON mm.id = mis.menu_id JOIN users u3 ON u3.id = mis.seller_id AND u3.is_active = 1 AND u3.stall_id IS NOT NULL WHERE mis.item_id = i.id AND mm.menu_date >= '" . business_date() . "')" : '') . ")))
-         ORDER BY i.name";
+         ORDER BY " . code_order_sql();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ksort($add); $pdo->beginTransaction();
             try {
                 $up = $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ?');
-                foreach ($add as $id => $v) $up->execute([$v, $id, ev()]);
+                foreach ($add as $id => $v) { $up->execute([$v, $id, ev()]); wh_log($pdo, (int)$id, (int)$v, 'in'); }
                 $pdo->commit(); flash(t('gdl.added', ['n' => count($add), 'q' => array_sum($add)]));
             } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); error_log('[OMS godown add] ' . $e->getMessage()); flash(t('api.server'), 'error'); }
         }

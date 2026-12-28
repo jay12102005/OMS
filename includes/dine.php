@@ -32,14 +32,14 @@ function dn_bills_open(int $sid): int { if (!dn_ready()) return 0; $q = db()->pr
 function dn_spicy(string $cat): bool { return $cat !== 'ice'; }
 function dn_cats(int $sid): array { return array_values(array_filter(stall_cats_on($sid), fn($c) => !stall_cat_pending($sid, $c))); }
 /** SQL: today's menu of one category of a stall with an Order person: every item of the menu in the order it was ticked, no Serving needed. Params: [stallId] */
-function dn_items_sql(string $extra, string $cat): string { return stall_barcode_items_sql($extra, $cat, ' ORDER BY (SELECT mo.sort_order FROM menu_items mo WHERE mo.menu_id = ' . today_menu_id($cat) . ' AND mo.item_id = i.id LIMIT 1), i.name'); }
+function dn_items_sql(string $extra, string $cat): string { return stall_barcode_items_sql($extra, $cat); }
 /** categories sold by the stalls with an Order person (the godown shows their menu items although no Serving has them) */
 function dn_event_cats_sql(string $col): string { $c = []; foreach (array_keys(dn_all()) as $s) foreach (stall_cats($s) as $k) $c[$k] = db()->quote((string)$k); return $c ? "$col IN (" . implode(',', $c) . ')' : '1 = 0'; }
 /** today's menu of the stall, every category (no Serving needed). $only = just these item ids */
 function dn_items(PDO $pdo, int $sid, array $only = []): array {
     $x = $only ? ' AND i.id IN (' . implode(',', array_map('intval', $only)) . ')' : ''; $o = [];
     foreach (dn_cats($sid) as $c) { $q = $pdo->prepare(dn_items_sql($x, $c)); $q->execute([$sid]); foreach ($q->fetchAll() as $r) $o[] = $r; }
-    return $o;
+    return mp_rows($o, $sid);
 }
 /** runs $f inside a transaction, again after a deadlock */
 function dn_tx(PDO $pdo, callable $f) {
@@ -58,7 +58,7 @@ function dn_add(PDO $pdo, array $me, int $sid, int $tableId, string $rid, array 
     $want = []; $need = [];
     foreach ($in as $l) {
         $id = (int)($l['id'] ?? 0); $q = (int)($l['qty'] ?? 0); $sp = (int)($l['spice'] ?? 0); if ($id < 1 || $q < 1 || $q > 999) continue;
-        $sp = isset(DN_SPICE[$sp]) ? $sp : 0; $want["$id|$sp"] = ['id' => $id, 'sp' => $sp, 'q' => ($want["$id|$sp"]['q'] ?? 0) + $q]; $need[$id] = ($need[$id] ?? 0) + $q;
+        $sp = isset(DN_SPICE[$sp]) ? $sp : 0; $p = is_numeric($l['price'] ?? null) ? number_format((float)$l['price'], 2, '.', '') : ''; $k = "$id|$sp|$p"; $want[$k] = ['id' => $id, 'sp' => $sp, 'p' => $p, 'q' => ($want[$k]['q'] ?? 0) + $q]; $need[$id] = ($need[$id] ?? 0) + $q;
     }
     if (!$want) throw new RuntimeException(t('api.cart_empty'));
     ksort($need);
@@ -82,7 +82,7 @@ function dn_add(PDO $pdo, array $me, int $sid, int $tableId, string $rid, array 
             $kit = kt_active($sid);   // no active Kitchen person: nothing waits, the round counts as ready
             $pdo->prepare('INSERT INTO dine_rounds (bill_id, stall_id, user_id, rid, state, kprint' . ($kit ? '' : ', ready_at') . ') VALUES (?,?,?,?,?,?' . ($kit ? '' : ',NOW()') . ')')->execute([$bid, $sid, (int)$me['id'], $rid, $kit ? 1 : 2, $kit ? 0 : 1]); $rd = (int)$pdo->lastInsertId();
             $ins = $pdo->prepare('INSERT INTO dine_lines (bill_id, round_id, item_id, item_name, category, price, weight, qty, spice) VALUES (?,?,?,?,?,?,?,?,?)');
-            foreach ($want as $w) { $d = $db[$w['id']]; $ins->execute([$bid, $rd, $w['id'], $d['name'], $d['category'], round((float)$d['price'], 2), $d['weight'], $w['q'], dn_spicy((string)$d['category']) && $w['sp'] ? $w['sp'] : null]); }
+            foreach ($want as $w) { $d = $db[$w['id']]; $pr = mp_parts($d, $w['q'], $w['p'] === '' ? [] : [$w['p'] => $w['q']])[0][0]; $ins->execute([$bid, $rd, $w['id'], mp_name($d, $pr, $sid), $d['category'], $pr, $d['weight'], $w['q'], dn_spicy((string)$d['category']) && $w['sp'] ? $w['sp'] : null]); }
         });
     } catch (PDOException $e) { if (($e->errorInfo[1] ?? 0) == 1062 && $done()) return; throw $e; }   // the same press arrived twice at the same moment
 }
@@ -148,7 +148,8 @@ function dn_bills(PDO $pdo, int $sid, string $status = '1,2', int $only = 0): ar
     $q = $pdo->prepare("SELECT b.*, u.name AS by_name, u.username FROM dine_bills b LEFT JOIN users u ON u.id = b.opened_by WHERE b.stall_id = ? AND b.status IN ($status)" . ($only ? ' AND b.id = ' . $only : '') . ' ORDER BY COALESCE(b.completed_at, b.opened_at), b.id'); $q->execute([$sid]);
     $o = []; foreach ($q->fetchAll() as $b) $o[(int)$b['id']] = $b + ['total' => 0.0, 'qty' => 0, 'prep' => 0, 'rej' => 0, 'lines' => []]; $kit = kt_active($sid); $t0 = today_start();
     if (!$o) return [];
-    foreach ($pdo->query('SELECT l.*, r.state, r.ready_by, r.created_at FROM dine_lines l JOIN dine_rounds r ON r.id = l.round_id WHERE l.bill_id IN (' . implode(',', array_keys($o)) . ') ORDER BY l.id')->fetchAll() as $l) {
+    $bl = $pdo->query('SELECT l.*, r.state, r.ready_by, r.created_at FROM dine_lines l JOIN dine_rounds r ON r.id = l.round_id WHERE l.bill_id IN (' . implode(',', array_keys($o)) . ') ORDER BY l.id')->fetchAll();
+    foreach (by_code($bl) as $l) {
         $b = &$o[(int)$l['bill_id']]; if (!$kit || (string)$l['created_at'] < $t0) $l['state'] = 2;
         if (!empty($l['rejected_at'])) { $b['rej']++; $b['lines'][] = $l; unset($b); continue; }
         $b['total'] = round($b['total'] + (float)$l['price'] * (int)$l['qty'], 2); $b['qty'] += (int)$l['qty']; if ((int)$l['state'] === 1) $b['prep'] += (int)$l['qty']; $b['lines'][] = $l; unset($b);
@@ -196,9 +197,9 @@ function dn_receipt(PDO $pdo, int $oid): array {
 /** the rounds of the tables for the kitchen page, in the form of kt_tickets(). id = minus the round id. */
 function dn_tickets(PDO $pdo, int $sid, int $state): array {
     if (!dn_ready()) return [];
-    $q = $pdo->prepare('SELECT r.*, b.table_name, u.username, l.id AS lid, l.item_name, l.qty, l.spice FROM (SELECT * FROM dine_rounds WHERE stall_id = ? AND state = ? AND created_at >= ? ORDER BY ' . ($state === 1 ? 'id LIMIT 400' : 'ready_at DESC LIMIT 60') . ') r
+    $q = $pdo->prepare('SELECT r.*, b.table_name, u.username, l.id AS lid, l.item_id, l.item_name, l.qty, l.spice FROM (SELECT * FROM dine_rounds WHERE stall_id = ? AND state = ? AND created_at >= ? ORDER BY ' . ($state === 1 ? 'id LIMIT 400' : 'ready_at DESC LIMIT 60') . ') r
         JOIN dine_bills b ON b.id = r.bill_id AND b.status <> 4 JOIN dine_lines l ON l.round_id = r.id' . dn_live_sql() . ' LEFT JOIN users u ON u.id = r.user_id ORDER BY l.id'); $q->execute([$sid, $state, today_start()]); $o = [];
-    foreach ($q->fetchAll() as $r) {
+    foreach (by_code($q->fetchAll()) as $r) {
         $i = (int)$r['id']; $o[$i] ??= ['id' => -$i, 'code' => 'B' . $r['bill_id'], 'table' => (string)$r['table_name'], 'at' => date('h:i A', strtotime($r['created_at'])), 'ts' => strtotime($r['created_at']), 'rts' => $r['ready_at'] ? strtotime($r['ready_at']) : 0, 'by' => (string)$r['username'], 'ready' => $r['ready_at'] ? date('h:i A', strtotime($r['ready_at'])) : '', 'printed' => (bool)(int)$r['kprint'], 'given' => false, 'items' => []];
         $o[$i]['items'][] = ['line' => (int)$r['lid'], 'name' => $r['item_name'], 'qty' => (int)$r['qty'], 'pack' => false, 'spice' => $r['spice'] ? (int)$r['spice'] : 0];
     }

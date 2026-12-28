@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/report.php';
+require_once __DIR__ . '/../includes/layout.php';
 $me = require_login(['stall_admin', 'super_admin']);
 $stall = stall_ctx($me, true);
 
@@ -207,7 +208,7 @@ if ($format === 'xlsx') {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?= e(t('rep.heading')) ?> <?= e($date ?: $from . ' – ' . $to) ?></title>
+<?= pdf_title('Stall-Report_' . $stall['name'] . '_' . ($date ?: $from . '_to_' . $to) . ($filters ? '_' . implode('_', $filters) : '')) ?>
 <style>
   @page{size:A4 portrait;margin:10mm}
   *{box-sizing:border-box}
@@ -223,9 +224,9 @@ if ($format === 'xlsx') {
   th{background:#0b6e5f;color:#fff;text-align:left;padding:5px 7px;font-size:11px}
   td{padding:5px 7px;border-bottom:1px solid #d5dde2;vertical-align:top}
   tr{break-inside:avoid}thead{display:table-header-group}
-  .r{text-align:right}.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700}
+  .r{text-align:right}td.r{font-size:1.12em;font-weight:600;color:#000}.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700}
   .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
-  .cards div{border:1px solid #d5dde2;border-radius:6px;padding:6px 9px}.cards span{display:block;color:#5f7080;font-size:10.5px}.cards b{font-size:14px}
+  .cards div{border:1px solid #d5dde2;border-radius:6px;padding:6px 9px}.cards span{display:block;color:#5f7080;font-size:10.5px}.cards b{font-size:15.5px;font-weight:800;color:#000}
   .small{font-size:10.5px;color:#5f7080}
   @media print{body{background:#fff}.bar{display:none}.page{width:auto;max-width:none;margin:0;padding:0;box-shadow:none;min-height:0}th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>

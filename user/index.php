@@ -13,9 +13,9 @@ $myCats = user_cats_usable((int)$me['id'], (int)$me['stall_id']);   // a cashier
 $catBlocked = !$myCats;
 if ($myCats) $myCat = $myCats[0];
 $rowsAll = [];
-foreach ($myCats as $mc) { $q = $pdo->prepare(stall_sale_items_sql(SALE_ITEMS_ORDER, $mc, true)); $q->execute([(int)$me['stall_id']]); foreach ($q->fetchAll() as $r) $rowsAll[] = $r; }
+foreach ($myCats as $mc) { $q = $pdo->prepare(stall_sale_items_sql(sale_items_order(), $mc, true)); $q->execute([(int)$me['stall_id']]); foreach ($q->fetchAll() as $r) $rowsAll[] = $r; }
 $q = null;   // category taken away from the stall, or switched OFF for it (Stalls page): no ordering   // the super admin took this category away from the user's stall
-$items = $catBlocked ? [] : $rowsAll;
+$items = $catBlocked ? [] : mp_rows($rowsAll, (int)$me['stall_id']);
 $q = $pdo->prepare('SELECT pay_perm FROM users WHERE id = ?'); $q->execute([$me['id']]); $perm = (string)$q->fetchColumn();
 $payTypes = $perm === 'cash' ? ['cash'] : ($perm === 'online' ? ['online'] : ['cash', 'online']);
 foreach ($items as &$i) { $i['id'] = (int)$i['id']; $i['price'] = (float)$i['price']; $i['weight'] = (float)$i['weight']; $i['stock'] = (int)$i['stock']; $i['stall_stock'] = (int)($i['stall_stock'] ?? $i['stock']); $i['unsold'] = (int)($i['unsold'] ?? 0); $i['stopped'] = (int)$i['stopped']; $i['pack_charge'] = (float)$i['pack_charge']; $i['discount_pct'] = (float)($i['discount_pct'] ?? 0); $i['counters'] = $i['counters'] === null ? [] : array_map('intval', explode(',', $i['counters'])); unset($i['mpos']); }

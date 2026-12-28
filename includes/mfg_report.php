@@ -7,7 +7,7 @@ require_once __DIR__ . '/report_ir.php';
 /** rows of the period: open + in - out = close; 'lots' = the closing stock as [quantity, price or null], oldest purchase first; 'val' = null when nothing has a price */
 function msr_rows(PDO $pdo, string $from, string $to): array {
     $a = day_window($from)[0]; $b = day_window($to)[1]; $cr = mfg_cost_ready();
-    $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ? ORDER BY name'); $q->execute([ev()]); $out = [];
+    $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ? ORDER BY ' . code_order_sql('')); $q->execute([ev()]); $out = [];
     foreach ($q->fetchAll() as $r) $out[(int)$r['id']] = ['name' => $r['name'], 'code' => $r['barcode'], 'unit' => bom_unit(bom_final_unit($r)), 'cost' => mfg_unit_cost($r), 'on' => (int)$r['is_active'] === 1, 'open' => 0.0, 'in' => 0.0, 'out' => 0.0, 'lots' => []];
     $q = $pdo->prepare('SELECT bom_item_id, qty, dispatch_id, created_at' . ($cr ? ', cost_price' : ', NULL AS cost_price') . ' FROM mfg_stock_log WHERE event_id = ? AND created_at < ? ORDER BY id'); $q->execute([ev(), $b]);
     while ($l = $q->fetch()) {
@@ -42,7 +42,7 @@ function msr_page(string $self, string $nav, string $title): void {
         if ($out) $out[] = ['c' => array_merge(['', t('common.total')], $x ? [''] : [], ['', '', '', '', '', (float)$sum]), 'b' => true];
         $tb = [['title' => $title . ' - ' . ir_period($from, $to), 'head' => array_merge([t('msr.code'), t('th.item')], $x ? [t('msr.unit')] : [], [t('msr.open'), t('msr.in'), t('msr.out'), t('msr.close'), t('msr.fifo'), t('msr.value')]), 'align' => array_merge(['L', 'L'], $x ? ['L'] : [], ['R', 'R', 'R', 'R', 'R', 'R']), 'rows' => $out]];
         if ($x) ir_xlsx_download([mb_substr($title, 0, 31) => $tb], 'raw-stock-' . ($from === $to ? $from : $from . '_to_' . $to) . '.xlsx');
-        ir_print_html($title, ir_period($from, $to), $tb);
+        ir_print_html($title, ir_period($from, $to), $tb, 'raw-stock_' . ($from === $to ? $from : $from . '_to_' . $to));
     }
     $qs = http_build_query(['from' => $from, 'to' => $to]); render_header($title, $nav); ?>
 <div class="page-head"><h1 class="page-title"><?= e($title) ?> <span class="muted small">· <?= e(ir_period($from, $to)) ?></span></h1>

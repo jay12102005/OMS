@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $q = $pdo->prepare('SELECT GROUP_CONCAT(name ORDER BY name SEPARATOR \', \') FROM stalls WHERE country_id = ?'); $q->execute([$id]); $used = (string)$q->fetchColumn();
         if ((int)$all[$id]['is_default']) flash(t('cp.err_home'), 'error');
         elseif ($used !== '') flash(t('cp.err_used', ['stalls' => $used]), 'error');
-        else { $pdo->prepare('DELETE FROM countries WHERE id = ? AND event_id = ? AND is_default = 0')->execute([$id, ctry_ev()]); flash(t('cp.deleted', ['name' => $all[$id]['name']])); }
+        else { $pdo->prepare('DELETE FROM countries WHERE id = ? AND event_id = ? AND is_default = 0')->execute([$id, ctry_ev()]); if (mp_ready()) $pdo->prepare('DELETE FROM item_multi_prices WHERE country_id = ?')->execute([$id]); flash(t('cp.deleted', ['name' => $all[$id]['name']])); }
     }
     redirect('super/settings_country.php');
 }

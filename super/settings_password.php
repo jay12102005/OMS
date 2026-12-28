@@ -60,7 +60,7 @@ settings_tabs('password');
 <section class="card">
   <h2 class="gd-head"><span>👥 <?= e(t('sadd.title')) ?></span>
     <form method="post" class="gd-sw"><?= csrf_field() ?><input type="hidden" name="action" value="stall_add"><input type="hidden" name="on" value="<?= $sa ? '0' : '1' ?>"><button class="gd-btn <?= $sa ? 'on' : 'off' ?>" <?= $ready ? '' : 'disabled' ?>><i></i><span><?= e(t($sa ? 'gd.on' : 'gd.off')) ?></span></button></form></h2>
-  <p class="muted small"><?= e(t('sadd.note')) ?></p>
+  <p class="muted small"><?= e(t(is_book() ? 'sadd.note_book' : 'sadd.note')) ?></p>
   <?php if ($sa): $saIds = sadd_ids(); $sAdm = $pdo->query("SELECT u.id, u.name, u.username, s.name AS stall_name FROM users u LEFT JOIN stalls s ON s.id = u.stall_id WHERE u.role = 'stall_admin' AND u.is_active = 1 AND u.event_id = " . ev() . ' ORDER BY s.name, u.username')->fetchAll(); ?>
   <form method="post" id="saddForm"><?= csrf_field() ?><input type="hidden" name="action" value="stall_add_pick">
     <div class="evc-t"><?= e(t('sadd.pick')) ?></div>

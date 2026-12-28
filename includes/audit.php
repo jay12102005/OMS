@@ -46,7 +46,7 @@ function audit_set_stalls(PDO $pdo, int $userId, array $ids, string $sec): int {
 function audit_items_for_stall(PDO $pdo, array $stall): array {
     $sid = (int)$stall['id'];
     $q = $pdo->prepare('SELECT i.id, i.name, ' . ctry_price_sql('si.stall_id') . ' AS price, i.category, si.stock FROM items i JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
-        WHERE i.event_id = ? AND i.is_active = 1 AND (i.stock_only = 0 OR i.stall_id = ?) ORDER BY i.name');
+        WHERE i.event_id = ? AND i.is_active = 1 AND (i.stock_only = 0 OR i.stall_id = ?) ORDER BY ' . code_order_sql());
     $q->execute([$sid, (int)$stall['event_id'], $sid]);
     $rows = $q->fetchAll();
     try {   // only the categories this stall sells (compared in PHP: the collations of the two tables may differ)
@@ -75,7 +75,7 @@ function audit_fetch(PDO $pdo, array $stallIds, string $from, string $to, int $a
     if (!$audits) return [];
     $by = []; foreach ($audits as $i => $a) { $audits[$i]['items'] = []; $by[(int)$a['id']] = $i; }
     $it = $pdo->query('SELECT * FROM audit_items WHERE audit_id IN (' . implode(',', array_keys($by)) . ') ORDER BY audit_id, item_name');
-    foreach ($it->fetchAll() as $r) $audits[$by[(int)$r['audit_id']]]['items'][] = $r;
+    foreach (by_code($it->fetchAll()) as $r) $audits[$by[(int)$r['audit_id']]]['items'][] = $r;
     return $audits;
 }
 /** the audit report: totals of the period + one block per audit with the item wise difference and its amount */

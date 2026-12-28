@@ -22,7 +22,7 @@ function bom_multi(): bool { static $r = null; if ($r === null) { try { $r = bom
 /** every recipe of the event: id => recipe row (+ item name, category, price, barcode) + 'lines' (main item first); a line has 'sub' = recipe id (0 = a BOM item) */
 function bom_recipes(PDO $pdo): array {
     $est = schema_has("SHOW COLUMNS FROM recipes LIKE 'est_qty'"); $m = bom_multi(); $out = [];
-    $q = $pdo->prepare('SELECT r.id, r.item_id, ' . ($est ? 'r.est_qty' : 'NULL AS est_qty') . ', i.name, i.category, i.price' . (barcode_ready() ? ', i.barcode' : ', NULL AS barcode') . ' FROM recipes r JOIN items i ON i.id = r.item_id WHERE r.event_id = ? ORDER BY i.name, r.id'); $q->execute([ev()]);
+    $q = $pdo->prepare('SELECT r.id, r.item_id, ' . ($est ? 'r.est_qty' : 'NULL AS est_qty') . ', i.name, i.category, i.price' . (barcode_ready() ? ', i.barcode' : ', NULL AS barcode') . ' FROM recipes r JOIN items i ON i.id = r.item_id WHERE r.event_id = ? ORDER BY ' . code_order_sql() . ', r.id'); $q->execute([ev()]);
     foreach ($q->fetchAll() as $r) $out[(int)$r['id']] = $r + ['lines' => []];
     $q = $pdo->prepare('SELECT x.recipe_id, x.is_main, x.qty, ' . ($m ? 'COALESCE(x.sub_recipe_id, 0)' : '0') . ' AS sub, b.id, b.name, b.unit, b.alt_unit FROM recipe_items x JOIN recipes r ON r.id = x.recipe_id LEFT JOIN bom_items b ON b.id = x.bom_item_id WHERE r.event_id = ? ORDER BY x.recipe_id, x.is_main DESC, x.sort_order'); $q->execute([ev()]);
     foreach ($q->fetchAll() as $r) if (isset($out[(int)$r['recipe_id']])) $out[(int)$r['recipe_id']]['lines'][] = $r;
@@ -97,7 +97,7 @@ function bom_items_page(string $cat): void {
         }
         redirect($selfPath);
     }
-    $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ? AND cat_key = ? ORDER BY is_active DESC, name'); $q->execute([ev(), $cat]); $items = $q->fetchAll();
+    $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ? AND cat_key = ? ORDER BY is_active DESC, ' . code_order_sql('')); $q->execute([ev(), $cat]); $items = $q->fetchAll();
     $edit = null; foreach ($items as $i) if ((int)$i['id'] === (int)($_GET['bedit'] ?? 0)) $edit = $i;
     $f = $edit ?? ['barcode' => '', 'name' => '', 'cost_price' => '', 'unit' => 'kg', 'alt_unit' => '', 'alt_factor' => ''];
     if (isset($_SESSION['bom_old'])) { $o = $_SESSION['bom_old']; unset($_SESSION['bom_old']); if ($o['cat'] === $cat && $o['id'] === ($edit ? (int)$edit['id'] : 0)) $f = array_merge($f, $o); }   // after an error: what was typed stays

@@ -110,6 +110,8 @@ function evdel_purge_one(int $eid): array {
         ['recipes',           "DELETE FROM recipes WHERE event_id = ?"],
         ['bom_items',         "DELETE FROM bom_items WHERE event_id = ?"],
         ['item_prices',       "DELETE x FROM item_prices x JOIN items i ON i.id = x.item_id WHERE i.event_id = ? OR i.stall_id IN ($S)"],
+        ['godown_log',        "DELETE FROM godown_log WHERE event_id = ?"],
+        ['item_multi_prices', "DELETE x FROM item_multi_prices x JOIN items i ON i.id = x.item_id WHERE i.event_id = ? OR i.stall_id IN ($S)"],
         ['items',             "DELETE FROM items WHERE event_id = ? OR stall_id IN ($S)"],
         ['users',             "DELETE FROM users WHERE event_id = ? OR stall_id IN ($S)"],
         ['stalls',            "DELETE FROM stalls WHERE event_id = ?"],

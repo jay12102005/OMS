@@ -63,14 +63,14 @@ function pl_data(PDO $pdo, string $from, string $to, string $mode = 'sales', int
         $uq = $pdo->prepare('SELECT oi.item_id, s.id, s.name, s.price, SUM(u.qty) q FROM stock_item_use u JOIN order_items oi ON oi.id = u.order_item_id JOIN orders o ON o.id = oi.order_id JOIN items s ON s.id = u.stock_item_id
             WHERE o.stall_id IN (' . $in . ')' . ($item > 0 ? ' AND oi.item_id = ' . (int)$item : '') . ' AND ' . $day('o.created_at') . ' GROUP BY oi.item_id, s.id, s.name, s.price ORDER BY s.name, s.id');
         $uq->execute([$from, $to]);
-        $use = $uq->fetchAll();
+        $use = by_code($uq->fetchAll(), 'id');
     } catch (Throwable $e) { /* stock-for-item tables not created */ }
     // INDIRECT expense (not part of the grand total): stock items given with the orders (by the day of the order): quantity x the price of the stock item
     if ($item === 0 && function_exists('og_ready') && og_ready()) {
         $gq = $pdo->prepare("SELECT i.id, i.name, i.price, SUM(g.qty) q FROM order_gives g JOIN orders o ON o.id = g.order_id JOIN items i ON i.id = g.item_id
             WHERE o.stall_id IN ($in) AND " . $day('o.created_at') . ' GROUP BY i.id, i.name, i.price ORDER BY i.name');
         $gq->execute([$from, $to]);
-        foreach ($gq->fetchAll() as $r) $out['gives'][] = ['id' => (int)$r['id'], 'name' => $r['name'], 'qty' => (int)$r['q'], 'price' => (float)$r['price'], 'amt' => round((int)$r['q'] * (float)$r['price'], 2)];
+        foreach (by_code($gq->fetchAll(), 'id') as $r) $out['gives'][] = ['id' => (int)$r['id'], 'name' => $r['name'], 'qty' => (int)$r['q'], 'price' => (float)$r['price'], 'amt' => round((int)$r['q'] * (float)$r['price'], 2)];
         $out['gives_total'] = round(array_sum(array_column($out['gives'], 'amt')), 2);
     }
     // free coupons given with the orders (by the day of the order): number given x the price typed for the coupon (Settings > Free coupon). A coupon without a price counts 0.
@@ -96,12 +96,7 @@ function pl_data(PDO $pdo, string $from, string $to, string $mode = 'sales', int
     // the items in BARCODE sequence (natural order: MA2 before MA10; an item without a barcode comes last, by id); the barcode is shown in front of the name
     $bc = function_exists('barcode_ready') && barcode_ready();
     $itemRows = $pdo->query('SELECT id, name, ' . ($bc ? 'barcode' : "NULL AS barcode") . ', ' . ctry_report_price() . ', cost_price, ' . (pl_actual_ready() ? 'actual_price' : 'NULL AS actual_price') . ', pl_production, pl_sponsor, pl_pred, pl_pred_show, is_active FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0 ORDER BY id')->fetchAll();
-    usort($itemRows, function ($x, $y) {
-        $bx = trim((string)$x['barcode']); $by = trim((string)$y['barcode']);
-        if (($bx === '') !== ($by === '')) return $bx === '' ? 1 : -1;
-        if ($bx !== '' && ($c = strnatcasecmp($bx, $by)) !== 0) return $c;
-        return (int)$x['id'] <=> (int)$y['id'];
-    });
+    usort($itemRows, fn($x, $y) => code_cmp((string)$x['barcode'], (string)$y['barcode']) ?: (int)$x['id'] <=> (int)$y['id']);
     foreach ($itemRows as $i) {
         $i['name'] = (trim((string)$i['barcode']) !== '' ? trim((string)$i['barcode']) . ' · ' : '') . $i['name'];
         $id = (int)$i['id']; $per = []; $tq = 0;
@@ -121,6 +116,7 @@ function pl_data(PDO $pdo, string $from, string $to, string $mode = 'sales', int
         $cb = $basis === 'actual' ? $i['actual_price'] : $i['cost_price'];   // the price the report is seen on
         $cost = (float)$cb;
         $rate = round($unit - $cost, 2); $amount = round($rate * $tq, 2);
+        if (!$prodMode && isset(mp_ids()[$id])) $amount = round(($amt[$id] ?? 0.0) - $cost * $tq, 2);   // Multi price: sold at different prices, the selling price shown is the average
         $spShare = pl_share($sp, $prod, $tq); $prShare = $show ? pl_share($pr, $prod, $tq) : 0.0;
         $out['items'][] = ['id' => $id, 'name' => $i['name'], 'per' => $per, 'qty' => $tq, 'cost' => $cost, 'cost_set' => $cb !== null, 'unit' => $unit, 'rate' => $rate, 'amount' => $amount,
             'prod' => $prod, 'sp' => $sp, 'pr' => $pr, 'show' => $show, 'sp_share' => $spShare, 'pr_share' => $prShare, 'net' => round($amount + $spShare + $prShare, 2)];

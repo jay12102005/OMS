@@ -41,7 +41,7 @@ function spr_list(PDO $pdo, int $sid, array $keys): array {
     }
     if (!$out) return [];
     foreach ($pdo->query('SELECT id, order_code FROM orders WHERE id IN (' . implode(',', array_keys($out)) . ')')->fetchAll() as $r) $out[(int)$r['id']]['code'] = $r['order_code'];   // the printed code = the one of the first part
-    foreach ($pdo->query('SELECT id, order_id, item_name, qty, delivered_qty, price, pack_charge FROM order_items WHERE order_id IN (' . implode(',', array_keys($of)) . ') ORDER BY order_id, id')->fetchAll() as $l) {
+    foreach (by_code($pdo->query('SELECT id, order_id, item_id, item_name, qty, delivered_qty, price, pack_charge FROM order_items WHERE order_id IN (' . implode(',', array_keys($of)) . ') ORDER BY order_id, id')->fetchAll(), 'item_id', 'order_id') as $l) {
         $c = &$out[$of[(int)$l['order_id']]]; $rest = (int)$l['qty'] - (int)$l['delivered_qty'];
         $c['lines'][] = ['name' => $l['item_name'], 'qty' => (int)$l['qty'], 'rest' => $rest, 'amt' => round($rest * (float)$l['price'], 2)];
         if ($rest > 0) { $c['qtys'][(int)$l['id']] = $rest; $c['amt'] += round($rest * (float)$l['price'], 2); $c['pack'] += round($rest * (float)$l['pack_charge'], 2); }

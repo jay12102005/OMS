@@ -55,7 +55,7 @@ if (mfg_ready()) {
     $q = $pdo->prepare('SELECT d.*, u.name AS by_name FROM mfg_dispatches d LEFT JOIN users u ON u.id = d.created_by WHERE d.event_id = ?' . ($mine !== '' ? ' AND EXISTS (' . $lq('d.id') . $mine . ')' : '') . ' ORDER BY d.id DESC LIMIT 50'); $q->execute([ev()]);
     foreach ($q->fetchAll() as $d) {
         $oi = array_map('intval', $pdo->query($lq((int)$d['id']) . ' ORDER BY o.id')->fetchAll(PDO::FETCH_COLUMN));
-        $it = $sr ? $pdo->query('SELECT name, unit, need_qty, qty FROM mfg_dispatch_items WHERE dispatch_id = ' . (int)$d['id'] . ' ORDER BY name')->fetchAll() : [];
+        $it = $sr ? by_code($pdo->query('SELECT bom_item_id, name, unit, need_qty, qty FROM mfg_dispatch_items WHERE dispatch_id = ' . (int)$d['id'] . ' ORDER BY name')->fetchAll(), 'bom_item_id', '', 'bom_items') : [];
         if (!$it) $it = array_map(fn($r) => ['name' => $r['name'], 'unit' => $r['unit'], 'need_qty' => $r['q'], 'qty' => $r['q']], mfg_combined($pdo, $oi));   // sent before the stock was used
         $done[] = $d + ['orders' => $oi, 'items' => $it, 'part' => !empty($d['is_partial'])];
     }

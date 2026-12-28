@@ -23,7 +23,7 @@ function mfg_stock_ready(): bool {
 function mfg_on(): bool { return mfg_ready() && setting_get('mfg_on', '0') === '1'; }
 /** the items the Godown Admin can order: every active item of every category except BOM */
 function mfg_order_items(PDO $pdo): array {
-    $q = $pdo->prepare('SELECT id, name, category' . (barcode_ready() ? ', barcode' : ', NULL AS barcode') . ' FROM items WHERE event_id = ? AND stock_only = 0 AND is_active = 1 ORDER BY name, id'); $q->execute([ev()]);
+    $q = $pdo->prepare('SELECT id, name, category' . (barcode_ready() ? ', barcode' : ', NULL AS barcode') . ' FROM items WHERE event_id = ? AND stock_only = 0 AND is_active = 1 ORDER BY ' . code_order_sql('')); $q->execute([ev()]);
     $out = []; foreach ($q->fetchAll() as $r) if (cat_valid((string)$r['category'])) $out[(int)$r['id']] = $r; return $out;
 }
 /** items.id of every item that has a recipe (also one that cannot be used now): they belong to Manufacture order, all others to Direct packaging */
@@ -53,7 +53,7 @@ function mfg_out_loose(array $l): float { $n = (int)($l['out_qty'] ?? 0); return
 function mfg_out_back(PDO $pdo, int $order): int {
     if (!mfg_out_ready()) return 0;
     $q = $pdo->prepare('SELECT item_id, out_qty FROM mfg_order_items WHERE order_id = ? AND out_qty > 0 AND item_id IS NOT NULL'); $q->execute([$order]); $up = $pdo->prepare('UPDATE items SET warehouse_stock = warehouse_stock + ? WHERE id = ? AND event_id = ?'); $n = 0;
-    foreach ($q->fetchAll() as $l) { $up->execute([(int)$l['out_qty'], (int)$l['item_id'], ev()]); if ($up->rowCount()) $n += (int)$l['out_qty']; }
+    foreach ($q->fetchAll() as $l) { $up->execute([(int)$l['out_qty'], (int)$l['item_id'], ev()]); if ($up->rowCount()) { $n += (int)$l['out_qty']; wh_log($pdo, (int)$l['item_id'], -(int)$l['out_qty'], 'out'); } }
     return $n;
 }
 /** a posted note: one line, at most 300 letters; null = empty */
@@ -119,10 +119,10 @@ function mfg_orders(PDO $pdo, string $where, array $par, string $order = 'o.id D
     foreach ($q->fetchAll() as $r) $out[(int)$r['id']] = $r + ['lines' => [], 'needs' => [], 'chg' => [], 'rest' => []];
     if ($out) {
         $in = implode(',', array_keys($out));
-        foreach ($pdo->query("SELECT * FROM mfg_order_items WHERE order_id IN ($in) ORDER BY id")->fetchAll() as $r) $out[(int)$r['order_id']]['lines'][] = $r;
+        foreach (by_code(by_code($pdo->query("SELECT * FROM mfg_order_items WHERE order_id IN ($in) ORDER BY id")->fetchAll(), 'bom_item_id', '', 'bom_items')) as $r) $out[(int)$r['order_id']]['lines'][] = $r;
         foreach ($pdo->query("SELECT * FROM mfg_needs WHERE order_id IN ($in) ORDER BY id")->fetchAll() as $r) $out[(int)$r['order_id']]['needs'][(int)$r['line_id']][] = $r;
         $dd = array_filter(array_map('intval', array_column($out, 'dispatch_id')));
-        if ($sr && $dd) { $chg = []; foreach ($pdo->query('SELECT * FROM mfg_dispatch_items WHERE dispatch_id IN (' . implode(',', $dd) . ') ORDER BY name')->fetchAll() as $r) if (mfg_q($r['need_qty']) !== mfg_q($r['qty'])) $chg[(int)$r['dispatch_id']][] = $r; foreach ($out as &$o) if (!mfg_need_sums($o)) $o['chg'] = $chg[(int)$o['dispatch_id']] ?? []; unset($o); }   // what was sent with another quantity than ordered
+        if ($sr && $dd) { $chg = []; foreach (by_code($pdo->query('SELECT * FROM mfg_dispatch_items WHERE dispatch_id IN (' . implode(',', $dd) . ') ORDER BY name')->fetchAll(), 'bom_item_id', '', 'bom_items') as $r) if (mfg_q($r['need_qty']) !== mfg_q($r['qty'])) $chg[(int)$r['dispatch_id']][] = $r; foreach ($out as &$o) if (!mfg_need_sums($o)) $o['chg'] = $chg[(int)$o['dispatch_id']] ?? []; unset($o); }   // what was sent with another quantity than ordered
         if (mfg_part_ready()) foreach ($out as &$o) if ($o['dispatch_id'] === null) foreach (mfg_need_sums($o) as $s) if ($s['open'] > 0.0004) $o['rest'][] = $s;   // still to come; what was sent with another quantity stands in the sheet itself (mfg_need_row)
         unset($o);
     }
@@ -141,8 +141,8 @@ function mfg_need_sums(array $o): array {
 function mfg_combined(PDO $pdo, array $orderIds, bool $open = false): array {   // $open: only what still has to be sent, 'ids' = its orders
     if (!$orderIds) return [];
     $got = mfg_part_ready() ? 'SUM(LEAST(COALESCE(n.sent_qty, 0), n.qty))' : '0'; $left = mfg_part_ready() ? 'SUM(GREATEST(n.qty - COALESCE(n.sent_qty, 0), 0))' : 'SUM(n.qty)';   // got = already accepted, left = still to send
-    return $pdo->query("SELECT n.bom_item_id, $got AS got, $left AS `left`, GROUP_CONCAT(DISTINCT o.id ORDER BY o.id) AS ids, MAX(n.name) AS name, n.unit, SUM(CASE WHEN o.kind = 'order' THEN n.qty ELSE 0 END) AS o, SUM(CASE WHEN o.kind = 'separate' THEN n.qty ELSE 0 END) AS s, SUM(n.qty) AS q
-        FROM mfg_needs n JOIN mfg_orders o ON o.id = n.order_id WHERE o.id IN (" . implode(',', array_map('intval', $orderIds)) . ')' . ($open && mfg_part_ready() ? ' AND ' . MFG_OPEN_NEED : '') . ' GROUP BY n.bom_item_id, n.unit ORDER BY name')->fetchAll();
+    return by_code($pdo->query("SELECT n.bom_item_id, $got AS got, $left AS `left`, GROUP_CONCAT(DISTINCT o.id ORDER BY o.id) AS ids, MAX(n.name) AS name, n.unit, SUM(CASE WHEN o.kind = 'order' THEN n.qty ELSE 0 END) AS o, SUM(CASE WHEN o.kind = 'separate' THEN n.qty ELSE 0 END) AS s, SUM(n.qty) AS q
+        FROM mfg_needs n JOIN mfg_orders o ON o.id = n.order_id WHERE o.id IN (" . implode(',', array_map('intval', $orderIds)) . ')' . ($open && mfg_part_ready() ? ' AND ' . MFG_OPEN_NEED : '') . ' GROUP BY n.bom_item_id, n.unit ORDER BY name')->fetchAll(), 'bom_item_id', '', 'bom_items');
 }
 function mfg_status(array $o): string {
     [$c, $k] = $o['status'] === 'pending' ? ['b-amber', 'mfg.st_pending'] : ($o['status'] === 'rejected' ? ['b-red', !empty($o['reject_by']) ? 'mfg.st_rejected_gd' : 'mfg.st_rejected'] : (!empty($o['packing_at']) ? ['b-blue', 'pack.st'] : ($o['dispatch_id'] !== null ? ['b-green', 'mfg.st_sent'] : (!empty($o['rest']) ? ['b-amber', 'mfg.st_part'] : ['b-blue', 'mfg.st_accepted']))));
@@ -190,7 +190,7 @@ function mfg_packs(PDO $pdo, array $orderIds, bool $lock = false): array { $out 
 function mfg_pack_item_ready(): bool { static $r = null; if ($r === null) { try { $r = mfg_pack_ready() && barcode_ready() && schema_has("SHOW COLUMNS FROM mfg_packs LIKE 'item_id'"); } catch (Throwable $e) { $r = false; } } return $r; }
 /** item id => the items it can be packed as: itself first, then every active item with the same name, or with the same item number before the last "-" (SSN006-2, SSN006-4) */
 function mfg_pack_items(PDO $pdo, array $ids): array {
-    $q = $pdo->prepare('SELECT id, name, barcode, weight, is_active FROM items WHERE event_id = ? AND stock_only = 0 ORDER BY barcode, id'); $q->execute([ev()]); $all = []; foreach ($q->fetchAll() as $r) $all[(int)$r['id']] = $r;
+    $q = $pdo->prepare('SELECT id, name, barcode, weight, is_active FROM items WHERE event_id = ? AND stock_only = 0 ORDER BY ' . code_order_sql('')); $q->execute([ev()]); $all = []; foreach ($q->fetchAll() as $r) $all[(int)$r['id']] = $r;
     $nm = fn($r) => mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string)$r['name']))); $no = fn($r) => preg_match('/^(.*\d.*)-[^-]+$/u', trim((string)$r['barcode']), $m) ? mb_strtolower(trim($m[1])) : ''; $out = [];
     foreach (array_unique(array_map('intval', $ids)) as $id) { if (!isset($all[$id])) { $out[$id] = []; continue; } $me = $all[$id]; $l = [$id => $me]; foreach ($all as $k => $r) if ($r['is_active'] && trim((string)$r['barcode']) !== '' && ($nm($r) === $nm($me) || ($no($me) !== '' && $no($r) === $no($me)))) $l[$k] = $l[$k] ?? $r; $out[$id] = $l; }
     return $out;
@@ -227,7 +227,7 @@ function mfg_unit_cost(array $b): ?float { if ($b['cost_price'] === null) return
 function mfg_price(float $p): string { return abs($p - round($p, 2)) < 0.00005 ? money($p) : cur_home() . rtrim(number_format($p, 4), '0'); }
 /** BOM items with their stock and reminder quantity; $low = only those whose stock is equal to or below the reminder (Arrival purchase) */
 function mfg_stock_rows(PDO $pdo, bool $low = false): array {
-    $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ?' . ($low ? ' AND is_active = 1 AND remind_qty IS NOT NULL AND stock <= remind_qty' : ' AND (is_active = 1 OR stock <> 0)') . ' ORDER BY name'); $q->execute([ev()]);
+    $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ?' . ($low ? ' AND is_active = 1 AND remind_qty IS NOT NULL AND stock <= remind_qty' : ' AND (is_active = 1 OR stock <> 0)') . ' ORDER BY ' . code_order_sql('')); $q->execute([ev()]);
     $out = []; foreach ($q->fetchAll() as $r) $out[(int)$r['id']] = $r; return $out;
 }
 function mfg_low_count(): int { $q = db()->prepare('SELECT COUNT(*) FROM bom_items WHERE event_id = ? AND is_active = 1 AND remind_qty IS NOT NULL AND stock <= remind_qty'); $q->execute([ev()]); return (int)$q->fetchColumn(); }

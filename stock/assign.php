@@ -28,19 +28,19 @@ function fa_items(PDO $pdo, int $sid, string $today): array {
     $q = $pdo->query("SELECT DISTINCT i.id, i.name, " . item_code_sel() . "i.category, i.warehouse_stock, i.carry_forward, COALESCE(si.stock, 0) AS stall_stock
         FROM items i JOIN users u ON u.role = 'seller' AND u.is_active = 1 AND u.stall_id = " . (int)$sid . " AND u.category = i.category
         LEFT JOIN stall_items si ON si.item_id = i.id AND si.stall_id = " . (int)$sid . "
-        WHERE i.event_id = " . ev() . " AND i.stock_only = 0 AND i.is_active = 1 AND i.category IN ($in) AND " . (dn_on($sid) ? '0 = 1' : off_not_sql('i.category')) . " AND " . eff_seller_sql('i.id', $pdo->quote($today), 'u.id') . " AND " . fa_in_menu($today) . " ORDER BY i.name");
+        WHERE i.event_id = " . ev() . " AND i.stock_only = 0 AND i.is_active = 1 AND i.category IN ($in) AND " . (dn_on($sid) ? '0 = 1' : off_not_sql('i.category')) . " AND " . eff_seller_sql('i.id', $pdo->quote($today), 'u.id') . " AND " . fa_in_menu($today) . " ORDER BY " . code_order_sql());
     $items = $q->fetchAll();
     $off = dn_on($sid) ? $cats : array_values(array_intersect($cats, sellerless_cats()));   // a stall with an Order person needs no Serving in any category;   // categories that are OFF have no sellers / menu: all their items
     if ($off) {
         $o = $pdo->query("SELECT i.id, i.name, " . item_code_sel() . "i.category, i.warehouse_stock, i.carry_forward, COALESCE(si.stock, 0) AS stall_stock FROM items i LEFT JOIN stall_items si ON si.item_id = i.id AND si.stall_id = " . (int)$sid . "
             WHERE i.event_id = " . ev() . " AND i.stock_only = 0 AND i.is_active = 1 AND i.category IN ('" . implode("','", $off) . "')
-            AND " . fa_in_menu($today) . " ORDER BY i.name")->fetchAll();
+            AND " . fa_in_menu($today) . " ORDER BY " . code_order_sql())->fetchAll();
         $items = array_merge($items, $o);
     }
     // STOCK-ONLY items (never sold; only given to stalls): every one whose category this stall carries - they can be assigned again and again
     $soq = $pdo->query("SELECT i.id, i.name, " . item_code_sel() . "i.category, i.warehouse_stock, i.carry_forward, COALESCE(si.stock, 0) AS stall_stock FROM items i
         LEFT JOIN stall_items si ON si.item_id = i.id AND si.stall_id = " . (int)$sid . "
-        WHERE i.event_id = " . ev() . " AND i.stock_only = 1 AND i.is_active = 1 AND i.category IN ($in) AND (i.stall_id IS NULL OR i.stall_id = " . (int)$sid . ") ORDER BY i.name");
+        WHERE i.event_id = " . ev() . " AND i.stock_only = 1 AND i.is_active = 1 AND i.category IN ($in) AND (i.stall_id IS NULL OR i.stall_id = " . (int)$sid . ") ORDER BY " . code_order_sql());
     foreach ($soq->fetchAll() as $r) { $r['multi'] = 1; $items[] = $r; }
     foreach ($items as &$i) {
         if (!empty($i['multi'])) {
@@ -101,6 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $stall) {
                 if ($dup) throw new RuntimeException(t('fa.err_done', ['name' => $items[$id]['name']]));
                 // an earlier date: an item that starts from 0 every day does not get into TODAY's stall stock (only a stock row, so it can be sold on that date)
                 $give->execute([$id, $sid, $today < $now && empty($items[$id]['multi']) && !(int)$items[$id]['carry_forward'] ? 0 : $q]);
+                wh_log($pdo, (int)$id, (int)$q, 'out');
                 $log->execute([$sid, $id, $today, $q, $me['id']]); $aid = (int)$pdo->lastInsertId();
                 if ($logF && !empty($forMap[$id])) foreach ($forMap[$id] as $kid => $fx) $logF->execute([$aid, $kid, $fx[0], $fx[1]]);
                 if (!empty($forMap[$id])) pool_add($pdo, $sid, (int)$id, array_map(fn($fx) => $fx[1], $forMap[$id]));

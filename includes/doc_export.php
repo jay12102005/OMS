@@ -19,7 +19,7 @@ function doc_landscape(array $blocks): bool { foreach ($blocks as $b) if (($b['k
 
 function doc_send(string $fmt, string $title, string $sub, array $blocks, string $base): void {
     $base = preg_replace('/[^A-Za-z0-9_.-]+/', '-', $base);
-    if ($fmt === 'xlsx' || $fmt === 'docx') doc_xlsx_send($title, $sub, $blocks, $base . '.xlsx'); else doc_print_html($title, $sub, $blocks);
+    if ($fmt === 'xlsx' || $fmt === 'docx') doc_xlsx_send($title, $sub, $blocks, $base . '.xlsx'); else doc_print_html($title, $sub, $blocks, $base);
     exit;
 }
 
@@ -77,18 +77,18 @@ function doc_xlsx_send(string $title, string $sub, array $blocks, string $filena
 function doc_x($s): string { return htmlspecialchars(preg_replace('/[^\P{C}\n]/u', '', (string)$s), ENT_XML1 | ENT_QUOTES, 'UTF-8'); }
 
 /* =====================================================  PDF (print-ready page: "Save as PDF" of the browser, every script works)  ===================================================== */
-function doc_print_html(string $title, string $sub, array $blocks): void {
+function doc_print_html(string $title, string $sub, array $blocks, string $base = ''): void {
     bk_hook('doc', [$title, $sub, $blocks]);
-    $land = doc_landscape($blocks); $brand = is_book() ? '#0b6e5f' : '#1d4f91'; ?><!DOCTYPE html><html lang="<?= e(current_lang()) ?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title><?= e($title) ?></title>
+    $land = doc_landscape($blocks); $brand = is_book() ? '#0b6e5f' : '#1d4f91'; ?><!DOCTYPE html><html lang="<?= e(current_lang()) ?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><?= pdf_title($base !== '' ? $base : $title) ?>
 <style>@page{size:A4 <?= $land ? 'landscape' : 'portrait' ?>;margin:10mm}*{box-sizing:border-box}
 body{margin:0;background:#dfe5e9;font:11px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Gujarati","Noto Sans Devanagari","Nirmala UI","Shruti","Mangal",sans-serif;color:#172a3a}
 .bar{position:sticky;top:0;z-index:5;background:#172a3a;color:#fff;padding:.6rem 1rem;display:flex;gap:.8rem;align-items:center;flex-wrap:wrap}.bar span{flex:1;font-size:13px}.bar button{font:inherit;font-weight:600;border:0;border-radius:6px;padding:.45rem .9rem;cursor:pointer}.bar .p{background:<?= $brand ?>;color:#fff}.bar .c{background:transparent;color:#fff;border:1px solid #fff5}
 .page{width:<?= $land ? '297mm' : '210mm' ?>;max-width:100%;margin:14px auto;background:#fff;padding:10mm;box-shadow:0 2px 12px rgba(0,0,0,.18);min-height:<?= $land ? '210mm' : '297mm' ?>}
 h1{font-size:18px;margin:0}h2{font-size:13px;margin:16px 0 5px;color:<?= $brand ?>}.sub{color:#5f7080;margin:2px 0}.small{font-size:10px;color:#5f7080}
 table{width:100%;border-collapse:collapse;margin-bottom:4px}th{background:<?= $brand ?>;color:#fff;text-align:left;padding:4px 6px;font-size:10.5px}td{padding:4px 6px;border-bottom:1px solid #d5dde2;vertical-align:top}
-tr{break-inside:avoid}thead{display:table-header-group}.r{text-align:right}tr.b td{font-weight:700;background:#eef3f6}
-.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}.cards div{border:1px solid #d5dde2;border-radius:6px;padding:5px 9px}.cards span{display:block;color:#5f7080;font-size:10px}.cards b{font-size:13px}.cards .main{background:#eef3f6}
-.statement td{border:1px solid #d5dde2;padding:3px 5px;white-space:nowrap}.statement .c-ind{width:14px}.statement .c-amt{width:80px}.statement .amt{text-align:right}.statement .lab{font-weight:800}
+tr{break-inside:avoid}thead{display:table-header-group}.r{text-align:right}td.r{font-size:1.12em;font-weight:600;color:#000}tr.b td{font-weight:700;background:#eef3f6}tr.b td.r{font-weight:800}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}.cards div{border:1px solid #d5dde2;border-radius:6px;padding:5px 9px}.cards span{display:block;color:#5f7080;font-size:10px}.cards b{font-size:14.5px;font-weight:800;color:#000}.cards .main{background:#eef3f6}
+.statement td{border:1px solid #d5dde2;padding:3px 5px;white-space:nowrap}.statement .c-ind{width:14px}.statement .c-amt{width:80px}.statement .amt{text-align:right;font-size:1.12em;font-weight:600;color:#000}.statement tr.b .amt{font-weight:800}.statement .lab{font-weight:800}
 .statement .st-title td{font-weight:800;font-size:12px;background:#e8eef7}.statement .st-period td{border:0;color:#5f7080;font-size:10px}.statement .st-stall td{font-weight:800;background:#eef3f6}.statement .st-round td{font-weight:700}.statement .st-cat td:not(.amt){padding-left:8px}.statement .st-blank td{border:0;padding:2px}.muted{color:#5f7080}
 @media print{body{background:#fff}.bar{display:none}.page{width:auto;max-width:none;margin:0;padding:0;box-shadow:none;min-height:0}th,tr.b td,.statement td,.cards div{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>
 <div class="bar"><span><?= e(t('exp.pdf_hint')) ?></span><button class="p" onclick="window.print()"><?= e(t('exp.print_btn')) ?></button><button class="c" onclick="window.close()"><?= e(t('common.close')) ?></button></div>

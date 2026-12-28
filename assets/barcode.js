@@ -92,6 +92,8 @@
     const out = []; COMBOS.forEach(g => { const kg = g.items.some(x => cart[x.item_id]) ? split(g).k : 0; const take = list.splice(0, kg); if (take.length) out.push({id: g.id, coupons: take}); });
     return out;
   };
+  // items with more than one price: a line of the cart is a key of mp ("12" or "12@60"), see OMS.multiPrice
+  const mp = OMS.multiPrice({item: id => byId[id], cart: () => cart, left: LEFT, skey: '', render: () => render()});
   let cpBox = null;
   // desktop: above the items; phone / narrow screen (the summary sits under the items): right above the Order Summary
   function placeBox() { const sm = document.getElementById('summary'); if (window.matchMedia('(max-width:860px)').matches && sm) sm.parentNode.insertBefore(cpBox, sm); else el.list.parentNode.insertBefore(cpBox, el.list); }
@@ -108,20 +110,21 @@
 
   const say = (m, bad) => { el.msg.textContent = m || ''; el.msg.style.color = bad ? '#b42318' : ''; };
   const noStock = i => i.stock < 1 ? t('js.bc_out', {name: i.name}) : t('js.only_n', {name: i.name, n: i.stock});   // really empty, or everything that is left is in the cart already
-  function add(i, delta = 1, quiet = false) {
+  function add(i, delta = 1, quiet = false, key = mp.pick(i.id)) {   // key = the line: the price picked on the card when nothing else is said
+    mp.release(); delta = Math.max(delta, -mp.qty(key));
     let n = (cart[i.id] || 0) + delta;
     if (delta > 0 && i.stopped) { if (!quiet) toast(t(i.stopped === 2 ? 'api.no_price' : 'api.item_stopped', {name: i.name}), 'error'); return false; }
     if (delta > 0 && n > i.stock) { if (!quiet) toast(noStock(i), 'error'); return false; }
-    n = Math.min(999, n);
+    n = Math.min(999, n); mp.add(key, n - (cart[i.id] || 0));
     if (n <= 0) delete cart[i.id]; else cart[i.id] = n;
     render(); return true;
   }
   // the quantity can be typed too (200 pieces = no 200 taps). A barcode scanned while the box is open is added as an item, never taken as a quantity
   const qb = OMS.qtyBox([el.cart, $('bcCart2')], {totals: [el.amt, $('bcAmt2')], redraw: () => renderCart(), scan: s => addByCode(s),
-    set: (id, d) => { const i = byId[id]; if (!i) return false; const n = (cart[id] || 0) + d; return add(i, d) && (cart[id] || 0) === Math.max(0, n); },
+    set: (k, d) => { const i = byId[mp.id(k)]; if (!i) return false; const n = mp.qty(k) + d; return add(i, d, false, k) && mp.qty(k) === Math.max(0, n); },
     done: () => { if (window.matchMedia('(pointer:fine)').matches && el.modal.hidden) el.input.focus({preventScroll: true}); }});
   // the round button of a combo: all its books at once
-  const cbAll = OMS.comboAll({combos: () => COMBOS, item: id => byId[id], cart: () => cart, done: () => { el.done.hidden = true; render(); }});
+  const cbAll = OMS.comboAll({combos: () => COMBOS, item: id => byId[id], cart: () => cart, done: () => { mp.fit(); el.done.hidden = true; render(); }});
   // a barcode (scanner / camera / typed): the item is added with quantity 1 more. lastRes tells the camera what happened: ok / unknown / stock
   let lastRes = {kind: 'unknown', item: null};
   function addByCode(raw) {
@@ -133,19 +136,21 @@
   }
 
   const stockTag = (s, stopped) => stopped ? `<span class="stock stock-out">${esc(t(stopped === 2 ? 'js.no_price' : 'js.stopped'))}</span>` : s < 1 ? `<span class="stock stock-out">${esc(t('js.stock_out'))}</span>` : s <= LOW ? `<span class="stock stock-low">${esc(t('js.stock_low', {n: s}))}</span>` : `<span class="stock stock-ok">${esc(t('js.stock_ok', {n: s}))}</span>`;
-  function cardHtml(i, g) {
+  function cardHtml(it, g) {
+    const i = mp.at(mp.pick(it.id)) || it;   // the price picked on the card
     const n = cart[i.id] || 0, out = i.stock < 1 || !!i.stopped;
     const alone = BOOK && i.discount_pct > 0 ? `<s class="muted small">${money(i.price)}</s> ${money(sp(i))} <span class="badge b-green">−${+i.discount_pct}%</span>` : money(i.price);
     const rq = g && (g.items.find(x => x.item_id === i.id) || {}).req ? ` <span class="badge b-amber">✔ ${esc(t('js.combo_req_item'))}</span>` : '';
     const price = !BOOK ? `<span class="item-price">${money(i.price)}</span>`
       : g ? `<span class="item-price">${g.disc > 0 ? `<s class="muted small">${money(i.price)}</s> ${money(piece(i, g))} <span class="badge b-green">🎁 −${+g.disc}%</span>` : money(i.price)}</span><span class="item-alone muted small">${esc(t('js.combo_alone'))}: ${alone}</span>${rq}`
       : `<span class="item-price">${alone}</span>`;
-    return `<button type="button" class="item-card ${n ? 'in-cart' : ''} ${out ? 'is-out' : ''}" data-id="${i.id}" ${out ? 'disabled' : ''}>
+    return mp.card(i, `<button type="button" class="item-card ${n ? 'in-cart' : ''} ${out ? 'is-out' : ''}" data-id="${i.id}" ${out ? 'disabled' : ''}>
         ${n ? `<span class="item-count">${n}</span>` : ''}
         ${i.barcode ? `<span class="item-counter mono">${esc(i.barcode)}</span>` : ''}
-        <span class="item-name">${esc(i.name)}</span>${price}${stockTag(i.stock, i.stopped)}</button>`;
+        <span class="item-name">${esc(i.name)}</span>${price}${stockTag(i.stock, i.stopped)}</button>`);
   }
   function renderList() {
+    if (mp.hold()) return;
     const q = norm(el.input.value);
     const list = q ? ITEMS.filter(i => norm(i.name).includes(q) || norm(i.barcode).includes(q) || norm(i.isbn).includes(q)) : ITEMS;
     if (!BOOK || !COMBOS.length) { el.list.innerHTML = list.map(i => cardHtml(i, null)).join('') || (ITEMS.length ? `<p class="empty">${esc(t('js.bc_none'))}</p>` : ''); return; }
@@ -161,31 +166,33 @@
     el.list.innerHTML = h || (ITEMS.length ? `<p class="empty">${esc(t('js.bc_none'))}</p>` : '');
   }
   function renderCart() {
-    const ids = Object.keys(cart); let tq = 0, ta = 0, ls = 0;
+    if (mp.hold()) return;
+    const pos = {}; ITEMS.forEach((i, n) => { pos[i.id] = n; }); const ids = Object.keys(cart).sort((a, b) => (pos[a] ?? 1e9) - (pos[b] ?? 1e9)).flatMap(id => mp.keys(id)); let tq = 0, ta = 0, ls = 0;
     const sel = {};
     if (BOOK) COMBOS.forEach(g => { if (g.items.some(x => cart[x.item_id])) { const sc0 = split(g); if (sc0.k > 0) sel[g.id] = sc0; } });   // only the combos that are really formed are shown; the rest is sold as plain items
     const outRows = [];   // Book: pieces sold outside the combo, shown below the combo block
-    const qtyBtns = (id, n, i, shown = n) => `<div class="qty qty-sm"><button data-act="dec" data-id="${id}" aria-label="−">−</button>${qb.html(id, shown, n)}<button data-act="inc" data-id="${id}" aria-label="+" ${n >= i.stock ? 'disabled' : ''}>+</button></div>`;
-    const seen = {}, totIn = id => COMBOS.reduce((s, g) => s + ((sel[g.id] && sel[g.id].inn[id]) || 0), 0);
-    const line = (id, g) => {
-      const i = byId[id], n = cart[id];
+    const qtyBtns = (id, n, i, shown = n) => `<div class="qty qty-sm"><button data-act="dec" data-id="${id}" aria-label="−">−</button>${qb.html(id, shown, n)}<button data-act="inc" data-id="${id}" aria-label="+" ${(cart[i.id] || 0) >= i.stock ? 'disabled' : ''}>+</button></div>`;
+    const dist = {}; if (BOOK) Object.keys(cart).forEach(id => Object.assign(dist, mp.spread(id, COMBOS.filter(g => sel[g.id]).map(g => [g.id, sel[g.id].inn[id] || 0]))));   // the pieces of every line inside every combo
+    const seen = {}, inOf = (g, id) => (dist[id] || {})[g.id] || 0, totIn = id => Object.values(dist[id] || {}).reduce((a, b) => a + b, 0);
+    const line = (id, g) => {   // id = the key of the line
+      const i = mp.at(id), n = mp.qty(id);
       const code = i.barcode ? esc(i.barcode) + ' · ' : '';
       if (g) {   // item of a combo group (it can be in several groups): the part inside THIS combo at the group discount, the rest at the item's own discount
-        const inC = (sel[g.id].inn[id] || 0), tin = totIn(id), out = n - tin, pin = piece(i, g), pout = sp(i), first = !seen[id];
+        const inC = inOf(g, id), tin = totIn(id), out = n - tin, pin = piece(i, g), pout = sp(i), first = !seen[id];
         const disc = i.discount_pct > 0 ? ' (−' + (+i.discount_pct) + '%)' : '';
         if (first) {
           seen[id] = 1; tq += n; ls += n * i.price; ta += out * pout;
           // the pieces OUTSIDE every combo (leftover or the item's combo count is used up) are shown as a separate line, with the item's own discount
-          if (out > 0) outRows.push(`<div class="cart-line cart-out"><div class="cl-name">${esc(i.name)} <span class="badge b-grey">${esc(t('js.out_combo'))}</span><small>${code}${money(pout)} × ${out}${disc}</small></div>${qtyBtns(id, n, i, out)}<div class="cl-total">${money(out * pout)}</div></div>`);
+          if (out > 0) outRows.push(`<div class="cart-line cart-out"><div class="cl-name">${esc(i.name)} <span class="badge b-grey">${esc(t('js.out_combo'))}</span><small>${code}${money(pout)} × ${out}${disc}</small>${inC ? '' : mp.line(id)}</div>${qtyBtns(id, n, i, out)}<div class="cl-total">${money(out * pout)}</div></div>`);
         }
         ta += inC * pin;
         if (!inC) return '';
-        return `<div class="cart-line"><div class="cl-name">${esc(i.name)} <span class="badge b-green">🎁 ${esc(t('js.in_combo'))}</span><small>${code}${money(pin)} × ${inC}${out ? ' · ' + n + ' = ' + tin + ' 🎁 + ' + out : ''}</small></div>
+        return `<div class="cart-line"><div class="cl-name">${esc(i.name)} <span class="badge b-green">🎁 ${esc(t('js.in_combo'))}</span><small>${code}${money(pin)} × ${inC}${out ? ' · ' + n + ' = ' + tin + ' 🎁 + ' + out : ''}</small>${mp.line(id)}</div>
           ${qtyBtns(id, n, i, inC)}<div class="cl-total">${money(inC * pin)}</div></div>`;
       }
       tq += n; ls += n * i.price;
       const up = BOOK ? sp(i) : i.price; ta += n * up;
-      return `<div class="cart-line"><div class="cl-name">${esc(i.name)}<small>${code}${money(up)} × ${n}${BOOK && i.discount_pct > 0 ? ' (−' + (+i.discount_pct) + '%)' : ''}</small></div>
+      return `<div class="cart-line"><div class="cl-name">${esc(i.name)}<small>${code}${money(up)} × ${n}${BOOK && i.discount_pct > 0 ? ' (−' + (+i.discount_pct) + '%)' : ''}</small>${mp.line(id)}</div>
         ${qtyBtns(id, n, i)}<div class="cl-total">${money(up * n)}</div></div>`;
     };
     let h = '';
@@ -193,7 +200,7 @@
       if (!sel[g.id]) return;
       const sc = sel[g.id];
       h += `<div class="grp-cart"><div class="grp-cart-h">🎁 <b>${esc(g.name)}</b> <span class="badge b-green">${esc(t('js.combo_pick', {n: g.pick, d: +g.disc}))}</span></div>`
-        + g.items.filter(x => cart[x.item_id] && sel[g.id].inn[x.item_id]).map(x => line(String(x.item_id), g)).join('')
+        + g.items.flatMap(x => cart[x.item_id] ? mp.keys(x.item_id).filter(k => inOf(g, k)) : []).map(k => line(k, g)).join('')
         + `<div class="grp-note">${sc.k ? esc(t('js.combo_formed', {n: sc.k})) : esc(g.items.some(x => x.req) ? t('js.combo_need_req', {n: g.pick, items: g.items.filter(x => x.req).map(x => x.name).join(', ')}) : t('js.combo_need', {n: g.pick}))}${sc.left && sc.k ? ' · ' + esc(t('js.combo_left', {n: sc.left})) : ''}</div></div>`;
     });
     h += outRows.join('');
@@ -217,7 +224,7 @@
 
   // clicks: item card = +1, cart buttons
   el.list.addEventListener('click', e => { const a = e.target.closest('[data-cball]'); if (a) { if (!placing) cbAll.toggle(+a.dataset.cball); return; } const b = e.target.closest('[data-id]'); if (b && byId[b.dataset.id]) { add(byId[b.dataset.id]); el.done.hidden = true; } });
-  const cartClick = e => { const b = e.target.closest('[data-act]'); if (b && byId[b.dataset.id]) add(byId[b.dataset.id], b.dataset.act === 'inc' ? 1 : -1); };
+  const cartClick = e => { const b = e.target.closest('[data-act]'), i = b && byId[mp.id(b.dataset.id)]; if (i) add(i, b.dataset.act === 'inc' ? 1 : -1, false, b.dataset.id); };
   el.cart.addEventListener('click', cartClick); $('bcCart2').addEventListener('click', cartClick);
 
   // typing / USB or Bluetooth scanner (it "types" the code and presses Enter)
@@ -351,8 +358,8 @@
     if (!confirm(t('js.bc_confirm', {amt: money(total), pay: t('pay.' + pay.value)}))) return;
     placing = true; el.place.disabled = true;
     try {
-      const r = await post(API + '?action=bc_place', {payment: pay.value, items: Object.keys(cart).map(id => ({id: +id, qty: cart[id]})), combos: BOOK ? ccBuild() : [], give: gv.build()});
-      cart = {}; cc = {}; gv.clear(); lastOrder = r.order; $('bcPrint').disabled = false; el.done.hidden = false; el.done.textContent = '✓ ' + t('js.bc_placed', {amt: money(r.order.total_amount), pay: t('pay.' + r.order.payment), code: r.order.code});
+      const r = await post(API + '?action=bc_place', {payment: pay.value, items: mp.send(), combos: BOOK ? ccBuild() : [], give: gv.build()});
+      cart = {}; cc = {}; mp.clear(); gv.clear(); lastOrder = r.order; $('bcPrint').disabled = false; el.done.hidden = false; el.done.textContent = '✓ ' + t('js.bc_placed', {amt: money(r.order.total_amount), pay: t('pay.' + r.order.payment), code: r.order.code});
       say(''); await refresh();
     } catch (e) { toast(e.message, 'error'); await refresh(); }
     placing = false; render(); el.input.focus({preventScroll: true});
@@ -364,7 +371,7 @@
     try {
       const r = await get(API + '?action=bc_items'); const j = JSON.stringify([r.items, r.combos || [], r.gives || []]); if (j === lastJson) return;
       lastJson = j; gv.set(r.gives); ITEMS = r.items; COMBOS = prepCombos(r.combos); acache = null; index();
-      Object.keys(cart).forEach(id => { const i = byId[id]; if (!i || i.stock < 1 || i.stopped) delete cart[id]; else if (cart[id] > i.stock) cart[id] = i.stock; });
+      Object.keys(cart).forEach(id => { const i = byId[id]; if (!i || i.stock < 1 || i.stopped) delete cart[id]; else if (cart[id] > i.stock) cart[id] = i.stock; }); mp.fit();
       render();
     } catch (e) {}
   }

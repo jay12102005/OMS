@@ -68,7 +68,7 @@ function gdr_run(string $day, bool $force = false): int {
             $pdo->beginTransaction();
             try {
                 $take->execute([$avail, $s, $i, $avail]);
-                if ($take->rowCount() === 1) { if ($ret > 0) $give->execute([$ret, $i]); $log->execute([$eid, $day, $s, $i, $r['name'], $ret, (int)($f['given'] ?? 0), (int)($f['added'] ?? 0), (int)($f['sold'] ?? 0), $lost]); $n++; }
+                if ($take->rowCount() === 1) { if ($ret > 0) { $give->execute([$ret, $i]); wh_log($pdo, $i, $ret, 'in'); } $log->execute([$eid, $day, $s, $i, $r['name'], $ret, (int)($f['given'] ?? 0), (int)($f['added'] ?? 0), (int)($f['sold'] ?? 0), $lost]); $n++; }
                 $pdo->commit();
             } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); error_log('[OMS gdr row] ' . $e->getMessage()); }
         }
@@ -94,7 +94,7 @@ function gdr_zero(int $userId, ?string $day = null): int {
     $log = $pdo->prepare("INSERT INTO gdr_log (event_id, day, kind, item_id, item_name, qty, by_user) VALUES (?, ?, 'zero', ?, ?, ?, ?)");
     foreach ($rows as $r) {
         $pdo->beginTransaction();
-        try { $pdo->prepare('UPDATE items SET warehouse_stock = 0 WHERE id = ?')->execute([(int)$r['id']]); $log->execute([ev(), $day, (int)$r['id'], $r['name'], (int)$r['warehouse_stock'], $userId > 0 ? $userId : null]); $pdo->commit(); $n++; }
+        try { $pdo->prepare('UPDATE items SET warehouse_stock = 0 WHERE id = ?')->execute([(int)$r['id']]); wh_log($pdo, (int)$r['id'], (int)$r['warehouse_stock'], 'out'); $log->execute([ev(), $day, (int)$r['id'], $r['name'], (int)$r['warehouse_stock'], $userId > 0 ? $userId : null]); $pdo->commit(); $n++; }
         catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); error_log('[OMS gdr zero] ' . $e->getMessage()); }
     }
     return $n;

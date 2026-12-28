@@ -5,7 +5,7 @@
  *   the switch is ON  AND  it is older than the set time  AND  it still has an undelivered line  AND  it was not reverted (orders.suspect_off = 0).
  * Revert = suspect_off = 1: the order is a normal order again (it holds its packets again and can never become suspected again).
  * Refund works as always: a refunded line is gone, so an order without any open line is not suspected any more.
- * Settings (per event, Settings > Menu time): suspect_on (0/1), suspect_min (minutes), suspect_all (0/1: every Coupon Cashier of every stall sees the list, or only the cashier who took the order).
+ * Settings (per event, Settings > Menu time): suspect_on (0/1), suspect_min (minutes), suspect_all (1: the Coupon Cashiers of the ticked stalls (suspect_stalls) see the coupons of all stalls, the others only their own; 0: every cashier sees only the coupons of his own orders).
  */
 function suspect_ready(): bool {
     static $r = null;
@@ -39,6 +39,8 @@ function stall_item_flow(PDO $pdo, array $stallIds, string $from = '', string $t
 /** the time limit as words: "2 hours", "90 minutes" */
 function suspect_limit_label(): string { $m = suspect_minutes(); return $m % 60 === 0 ? (($h = intdiv($m, 60)) . ' ' . t($h === 1 ? 'susp.u_hour' : 'susp.u_hours')) : ($m . ' ' . t('susp.u_min')); }
 function suspect_all(): bool { return setting_get('suspect_all', '0') === '1'; }
+/** does this Coupon Cashier see the suspected coupons of ALL stalls? Only when his stall is ticked (null = the list was never saved: every stall, as before); the others see their own coupons */
+function suspect_sees_all(array $me): bool { if (!suspect_all()) return false; $l = setting_ids_get('suspect_stalls'); return $l === null || in_array((int)($me['stall_id'] ?? 0), $l, true); }
 /** EARLY SUSPECT (Settings > Menu time): N minutes BEFORE the godown return time (gdr_t2, "stall stock goes back to the godown") every coupon that is still open - even one whose own time is not over - becomes suspected, so that its packets are released and the unsold figure is 0 at the end. 0 = off.
  *  Returns the moment (timestamp) from which it works today, or 0 when it is off / not yet reached. Coupons taken AFTER this moment follow their normal time. */
 function suspect_early_min(): int { return max(0, min(720, (int)setting_get('suspect_early', '0'))); }
@@ -71,10 +73,10 @@ function suspect_open_sql(string $a = 'o'): string {
 function suspect_is_sql(string $a = 'o'): string {
     return suspect_on() ? "($a.suspect_off = 0 AND $a.created_at <= '" . suspect_cutoff() . "' AND " . suspect_open_sql($a) . ')' : '0';
 }
-/** WHERE part (+ params, appended to $par) for the orders a Coupon Cashier may see: ON = every stall's orders of the event (all Coupon Cashiers of all stalls), OFF = only his own orders */
+/** WHERE part (+ params, appended to $par) for the orders a Coupon Cashier may see: ON = every stall's orders of the event (for the Coupon Cashiers of the ticked stalls, suspect_sees_all), else = only his own orders */
 function suspect_scope_sql(array $me, ?array &$par): string {
     $par = [];
-    if (suspect_all()) { $par[] = (int)ev(); return 'o.event_id = ?'; }
+    if (suspect_sees_all($me)) { $par[] = (int)ev(); return 'o.event_id = ?'; }
     $par[] = (int)$me['id']; return 'o.user_id = ?';
 }
 /** SQL: the coupon an order (alias $a) belongs to. A cart of several categories is saved as one order per category, but the customer holds ONE coupon (the code of the first part) */
@@ -87,13 +89,13 @@ function suspect_list(PDO $pdo, array $me, ?array $day = null): array {
     $q = $pdo->prepare($sql . ' ORDER BY o.created_at DESC LIMIT 300'); $q->execute($par); $rows = $q->fetchAll();
     if (!$rows) return [];
     $in = implode(',', array_map(fn($r) => (int)$r['id'], $rows));
-    $lq = $pdo->query("SELECT order_id, item_name, qty, delivered_qty FROM order_items WHERE order_id IN ($in) ORDER BY id")->fetchAll();
+    $lq = by_code($pdo->query("SELECT order_id, item_id, item_name, qty, delivered_qty FROM order_items WHERE order_id IN ($in) ORDER BY id")->fetchAll());
     $by = []; foreach ($lq as $l) $by[(int)$l['order_id']][] = $l;
     foreach ($rows as &$r) $r['lines'] = $by[(int)$r['id']] ?? []; unset($r);
     // a combined coupon is saved as one order per category: show the WHOLE coupon ONCE (the items and the total of all its parts, the printed code), like the Refund page does
     $gids = array_values(array_unique(array_filter(array_map(fn($r) => (int)($r['group_id'] ?? 0), $rows))));
     if ($gids) {
-        $gq = $pdo->query('SELECT o.group_id, o.user_id, o.id AS oid, oi.item_name, oi.qty, oi.delivered_qty FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.group_id IN (' . implode(',', $gids) . ') ORDER BY o.id, oi.id')->fetchAll();
+        $gq = by_code($pdo->query('SELECT o.group_id, o.user_id, o.id AS oid, oi.item_id, oi.item_name, oi.qty, oi.delivered_qty FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.group_id IN (' . implode(',', $gids) . ') ORDER BY o.id, oi.id')->fetchAll(), 'item_id', 'oid');
         $gl = []; foreach ($gq as $l) $gl[(int)$l['group_id'] . '-' . (int)$l['user_id']][] = $l;
         $code = []; $sum = []; $one = [];
         foreach ($pdo->query('SELECT id, group_id, order_code, total_amount FROM orders WHERE group_id IN (' . implode(',', $gids) . ')')->fetchAll() as $x) { $g = (int)$x['group_id']; if ((int)$x['id'] === $g) $code[$g] = $x['order_code']; $sum[$g] = ($sum[$g] ?? 0) + (float)$x['total_amount']; }

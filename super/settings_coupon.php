@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 $rows = []; $hasPrice = fcoupon_price_col(); $hasLinks = fcoupon_links_ready(); $bookItems = []; $linkOf = [];
 if ($hasLinks) {
-    $bq = db()->prepare('SELECT id, name FROM items WHERE event_id = ? AND stock_only = 0 ORDER BY is_active DESC, name'); $bq->execute([ev()]); $bookItems = $bq->fetchAll();
+    $bq = db()->prepare('SELECT id, name FROM items WHERE event_id = ? AND stock_only = 0 ORDER BY is_active DESC, ' . code_order_sql('')); $bq->execute([ev()]); $bookItems = $bq->fetchAll();
     $lq = db()->prepare('SELECT l.coupon_id, l.item_id FROM free_coupon_items l JOIN free_coupons f ON f.id = l.coupon_id WHERE f.event_id = ?'); $lq->execute([ev()]); foreach ($lq->fetchAll() as $l) $linkOf[(int)$l['coupon_id']][] = (int)$l['item_id'];
 }
 /** the items checklist of a coupon (a dropdown with tick boxes) */

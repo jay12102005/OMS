@@ -12,7 +12,7 @@ if ($ready) {
     $fig = gdr_figures($pdo, $day);
     $ret = []; $own = []; $q = $pdo->prepare("SELECT stall_id, item_id, SUM(qty) q, SUM(own) o FROM gdr_log WHERE event_id = ? AND day = ? AND kind = 'return' GROUP BY stall_id, item_id"); $q->execute([ev(), $day]);
     foreach ($q->fetchAll() as $r) { $ret[(int)$r['stall_id']][(int)$r['item_id']] = (int)$r['q']; $own[(int)$r['stall_id']][(int)$r['item_id']] = (int)$r['o']; }
-    $items = $pdo->query("SELECT id, name, category, warehouse_stock FROM items WHERE event_id = " . ev() . " AND carry_forward = 0 AND stock_only = 0 AND is_active = 1 ORDER BY name")->fetchAll();
+    $items = $pdo->query("SELECT id, name, category, warehouse_stock FROM items WHERE event_id = " . ev() . " AND carry_forward = 0 AND stock_only = 0 AND is_active = 1 ORDER BY " . code_order_sql(''))->fetchAll();
     $left = []; foreach ($pdo->query("SELECT si.stall_id, si.item_id, si.stock FROM stall_items si JOIN items i ON i.id = si.item_id WHERE i.event_id = " . ev())->fetchAll() as $r) $left[(int)$r['stall_id']][(int)$r['item_id']] = (int)$r['stock'];
     foreach ($items as $i) {
         $g = $a = $s = $rt = $l = $ow = 0; $iid = (int)$i['id'];

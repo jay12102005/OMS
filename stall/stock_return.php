@@ -97,7 +97,7 @@ if ($ready) {
     if ($rets) {
         $ids = array_column($rets, 'id');
         $q = $pdo->prepare('SELECT * FROM stock_return_items WHERE return_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY id'); $q->execute($ids);
-        foreach ($q->fetchAll() as $r) $lines[$r['return_id']][] = $r;
+        foreach (by_code($q->fetchAll()) as $r) $lines[$r['return_id']][] = $r;
     }
 }
 $drets = []; $dlines = [];

@@ -88,7 +88,7 @@ function rfq_list(PDO $pdo, array $me, bool $pending, int $limit = 60): array {
     $st = $pdo->prepare("SELECT r.*, u.username, u.name AS user_name, s.name AS stall_name FROM refund_requests r JOIN users u ON u.id = r.user_id JOIN stalls s ON s.id = r.stall_id
                          WHERE r.status " . ($pending ? "= 'pending'" : "<> 'pending'") . " AND $w$day ORDER BY r.id DESC LIMIT " . (int)$limit);
     $st->execute($p); $rows = array_values(array_filter($st->fetchAll(), fn($r) => rfq_mine($pdo, $me, $r)));   // only the requests of his categories (a combined order goes to the admin of the combination)
-    foreach ($rows as &$r) { $i = $pdo->prepare('SELECT * FROM refund_request_items WHERE request_id = ? ORDER BY id'); $i->execute([(int)$r['id']]); $r['items'] = $i->fetchAll(); }
+    foreach ($rows as &$r) { $i = $pdo->prepare('SELECT x.*, oi.item_id FROM refund_request_items x LEFT JOIN order_items oi ON oi.id = x.order_item_id WHERE x.request_id = ? ORDER BY x.id'); $i->execute([(int)$r['id']]); $r['items'] = by_code($i->fetchAll()); }
     return $rows;
 }
 /** Accept (real refund) or reject. Returns a message for the decider. Throws RuntimeException. */

@@ -62,6 +62,17 @@ function setting_get(string $k, ?string $def = null): ?string {
 function setting_set(string $k, string $v): void {
     db()->prepare('INSERT INTO event_settings (event_id, k, v) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)')->execute([ev(), $k, $v]);
 }
+/** a list of ids in the settings. One value holds 255 letters only, so a long list is kept in parts: k, k_2, k_3 ... null = never saved */
+function setting_ids_get(string $k): ?array {
+    if (($v = setting_get($k)) === null) return null;
+    for ($i = 2; (string)($p = setting_get($k . '_' . $i, '')) !== ''; $i++) $v .= ',' . $p;
+    return array_values(array_filter(array_map('intval', explode(',', $v))));
+}
+function setting_ids_set(string $k, array $ids): void {
+    $parts = array_chunk(array_values(array_unique(array_map('intval', $ids))), 22) ?: [[]];
+    foreach ($parts as $i => $p) setting_set($k . ($i ? '_' . ($i + 1) : ''), implode(',', $p));
+    for ($i = count($parts) + 1; (string)setting_get($k . '_' . $i, '') !== ''; $i++) setting_set($k . '_' . $i, '');   // the old list was longer
+}
 function app_settings_ready(): bool {
     static $ok = null;
     if ($ok === null) { try { $ok = schema_has("SHOW TABLES LIKE 'event_settings'"); } catch (Throwable $e) { $ok = false; } }
@@ -558,7 +569,7 @@ function give_items(PDO $pdo, int $stallId, array $cats, bool $lock = false, arr
     $cin = implode(',', array_map([$pdo, 'quote'], $cats));
     $oin = $only ? ' AND i.id IN (' . implode(',', array_map('intval', $only)) . ')' : '';
     $q = $pdo->prepare("SELECT i.id, i.name, si.stock FROM items i JOIN stall_items si ON si.item_id = i.id AND si.stall_id = ?
-        WHERE i.event_id = ? AND i.is_active = 1 AND i.stock_only = 1 AND (i.stall_id IS NULL OR i.stall_id = ?) AND i.category IN ($cin) AND si.stock > 0" . (sil_ready() ? ' AND NOT EXISTS (SELECT 1 FROM stock_item_links l WHERE l.stock_item_id = i.id)' : '') . "$oin ORDER BY i.name" . ($lock ? ' FOR UPDATE' : ''));
+        WHERE i.event_id = ? AND i.is_active = 1 AND i.stock_only = 1 AND (i.stall_id IS NULL OR i.stall_id = ?) AND i.category IN ($cin) AND si.stock > 0" . (sil_ready() ? ' AND NOT EXISTS (SELECT 1 FROM stock_item_links l WHERE l.stock_item_id = i.id)' : '') . "$oin ORDER BY " . code_order_sql() . ($lock ? ' FOR UPDATE' : ''));
     $q->execute([$stallId, ev(), $stallId]);
     $out = []; foreach ($q->fetchAll() as $r) $out[] = ['id' => (int)$r['id'], 'name' => $r['name'], 'stock' => (int)$r['stock']];
     return $out;
@@ -630,7 +641,7 @@ function stock_children(array $stockIds = []): array {
     if (!sil_ready()) return [];
     $stockIds = array_values(array_filter(array_map('intval', $stockIds)));
     $w = $stockIds ? ' AND l.stock_item_id IN (' . implode(',', $stockIds) . ')' : '';
-    $q = db()->prepare('SELECT l.stock_item_id sid, i.id, i.name FROM stock_item_links l JOIN items i ON i.id = l.item_id WHERE i.event_id = ? AND i.stock_only = 0 AND i.is_active = 1' . $w . ' ORDER BY i.name');
+    $q = db()->prepare('SELECT l.stock_item_id sid, i.id, i.name FROM stock_item_links l JOIN items i ON i.id = l.item_id WHERE i.event_id = ? AND i.stock_only = 0 AND i.is_active = 1' . $w . ' ORDER BY ' . code_order_sql());
     $q->execute([ev()]); $out = [];
     foreach ($q->fetchAll() as $r) $out[(int)$r['sid']][] = ['id' => (int)$r['id'], 'name' => $r['name']];
     return $out;
@@ -674,7 +685,7 @@ function dmg_lines(PDO $pdo, array $ids): array {
     $out = []; if (!$ids) return $out;
     $q = $pdo->prepare('SELECT l.*, ' . (dmg_price_col() ? 'COALESCE(l.price, i.price, 0)' : 'COALESCE(i.price, 0)') . ' AS unit FROM damage_return_items l LEFT JOIN items i ON i.id = l.item_id WHERE l.return_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY l.id');
     $q->execute(array_values($ids));
-    foreach ($q->fetchAll() as $r) { $r['unit'] = (float)$r['unit']; $r['total'] = round((int)$r['qty'] * $r['unit'], 2); $out[(int)$r['return_id']][] = $r; }
+    foreach (by_code($q->fetchAll()) as $r) { $r['unit'] = (float)$r['unit']; $r['total'] = round((int)$r['qty'] * $r['unit'], 2); $out[(int)$r['return_id']][] = $r; }
     return $out;
 }
 function dmg_ready(): bool {

@@ -15,7 +15,7 @@ $catBlocked = !$myCats; if ($myCats) $myCat = $myCats[0];
 $saleItems = function (string $extra, array $par) use ($pdo, $myCats, $stallId): array {   // the sale items of every category of the cashier; $par = the params after the stall id
     $o = [];
     foreach ($myCats as $mc) { $q = $pdo->prepare(stall_sale_items_sql($extra, $mc, true)); $q->execute(array_merge([$stallId], $par)); foreach ($q->fetchAll() as $r) $o[] = $r; }
-    return $o;
+    return mp_rows($o, $stallId);
 };
 $allCombos = function () use ($myCats): array { $o = []; foreach ($myCats as $mc) foreach (today_combos($mc) as $cb) $o[] = $cb; return $o; };
 $allowedPay = $perm === 'cash' ? ['cash'] : ($perm === 'online' ? ['online'] : ['cash', 'online']);
@@ -23,7 +23,7 @@ $action = $_GET['action'] ?? '';
 
 try {
     if ($action === 'stock') {   // the user page calls this every few seconds to refresh stock/price
-        $rows = $catBlocked ? [] : $saleItems(SALE_ITEMS_ORDER, []);
+        $rows = $catBlocked ? [] : $saleItems(sale_items_order(), []);
         foreach ($rows as &$r) { $r['id'] = (int)$r['id']; $r['price'] = (float)$r['price']; $r['weight'] = (float)$r['weight']; $r['stock'] = (int)$r['stock']; $r['stall_stock'] = (int)($r['stall_stock'] ?? $r['stock']); $r['unsold'] = (int)($r['unsold'] ?? 0); $r['stopped'] = (int)$r['stopped']; $r['pack_charge'] = (float)$r['pack_charge']; $r['discount_pct'] = (float)($r['discount_pct'] ?? 0); $r['counters'] = $r['counters'] === null ? [] : array_map('intval', explode(',', $r['counters'])); unset($r['mpos']); }
         json_out(['ok' => true, 'items' => $rows, 'combos' => $catBlocked ? [] : (book_sale_on() ? $allCombos() : []), 'gives' => $catBlocked ? [] : give_items($pdo, $stallId, $myCats)]);
     }
@@ -42,8 +42,7 @@ try {
         if ($catBlocked) throw new RuntimeException(t('cat.user_blocked'));
         $in  = json_input(); $pay = $in['payment'] ?? '';
         if (!in_array($pay, $allowedPay, true)) throw new RuntimeException(t('api.pick_payment'));
-        $want = [];
-        foreach (($in['items'] ?? []) as $l) { $id = (int)($l['id'] ?? 0); $q = (int)($l['qty'] ?? 0); if ($id > 0 && $q > 0 && $q <= 999) $want[$id] = min(999, ($want[$id] ?? 0) + $q); }
+        [$want, $vars] = mp_want((array)($in['items'] ?? []));   // pieces per item; $vars = those at another price than the first (Multi price)
         if (!$want) throw new RuntimeException(t('api.cart_empty'));
         $book = book_sale_on();   // Book stall: item discount, combo groups and free coupons (same rules as the normal order)
         $cwant = []; $combosToday = []; $splitIn = []; $groupOf = [];
@@ -81,13 +80,13 @@ try {
                 foreach ($want as $id => $q) {
                     if (!empty($db[$id]['stopped'])) throw new RuntimeException(ctry_stop_msg($db[$id]));   // the stall admin stopped this item
                     if ($q > (int)$db[$id]['stock']) { $left = (int)$db[$id]['stock']; throw new RuntimeException($left < 1 ? t('api.out_of_stock', ['name' => $db[$id]['name']]) : t('api.only_left', ['name' => $db[$id]['name'], 'n' => $left])); }
-                    $price = round((float)$db[$id]['price'], 2);
+                    $pts = mp_parts($db[$id], $q, $vars[$id] ?? []);
                     if ($book) {
-                        $idisc = (float)$db[$id]['discount_pct']; $inAll = 0;
-                        foreach ($combosToday as $gid => $gr) { $inC = (int)($splitIn[$gid][$id] ?? 0); if ($inC < 1) continue; $inAll += $inC;   // an item can sit in several combos: one line for each combo
-                            $addLine($id, disc_price($price, (float)$gr['disc']), $price, (float)$gr['disc'], $gr['name'], $inC); }   // inside a combo: the combo discount only
-                        if ($q - $inAll > 0) $addLine($id, disc_price($price, $idisc), $price, $idisc, null, $q - $inAll);
-                    } else $addLine($id, $price, $price, 0.0, null, $q);
+                        $idisc = (float)$db[$id]['discount_pct']; $nd = []; foreach ($combosToday as $gid => $gr) if (($inC = (int)($splitIn[$gid][$id] ?? 0)) > 0) $nd[$gid] = $inC;
+                        [$inP, $out] = mp_fit($pts, $nd, combo_left_mode());
+                        foreach ($inP as $gid => $ps) { $gr = $combosToday[$gid]; foreach ($ps as [$price, $n]) $addLine($id, disc_price($price, (float)$gr['disc']), $price, (float)$gr['disc'], $gr['name'], $n); }   // an item can sit in several combos: one line for each combo; inside a combo: the combo discount only
+                        foreach ($out as [$price, $n]) $addLine($id, disc_price($price, $idisc), $price, $idisc, null, $n);
+                    } else foreach ($pts as [$price, $n]) $addLine($id, $price, $price, 0.0, null, $n);
                 }
                 if ($book) $lines = cart_round($lines, $stallId);   // Book: full rupees
                 // A cart with items of more than one category is split exactly like on the Scan & Delivery page: every category gets its OWN order (every report by category stays exact),
@@ -109,7 +108,7 @@ try {
                         $id = $L['id'];
                         $dec->execute([$L['q'], $id, $stallId, $L['q']]);
                         if ($dec->rowCount() !== 1) throw new RuntimeException(t('api.stock_gone', ['name' => $db[$id]['name']]));
-                        $ins->execute(array_merge([$thisId, $id, $db[$id]['name'], $L['unit'], $db[$id]['weight'], $L['q'], $L['q']], $book ? [$L['list'], $L['disc'], $L['combo']] : []));
+                        $ins->execute(array_merge([$thisId, $id, mp_name($db[$id], (float)$L['list'], $stallId), $L['unit'], $db[$id]['weight'], $L['q'], $L['q']], $book ? [$L['list'], $L['disc'], $L['combo']] : []));
                         $oiid = (int)$pdo->lastInsertId();
                         $del->execute([$oiid, $L['q'], $me['id']]);   // handed over right now, by the user himself
                         pool_use($pdo, $stallId, $oiid, (int)$id, (int)$L['q']);   // the stock item (dish) of this item goes down
@@ -161,11 +160,7 @@ try {
         $book = book_sale_on();   // Book stall: item discount, combos and free coupons
 
         // If the same item comes twice, add the quantities
-        $want = [];
-        foreach (($in['items'] ?? []) as $l) {
-            $id = (int)($l['id'] ?? 0); $q = (int)($l['qty'] ?? 0);
-            if ($id > 0 && $q > 0 && $q <= 999) $want[$id] = min(999, ($want[$id] ?? 0) + $q);
-        }
+        [$want, $vars] = mp_want((array)($in['items'] ?? []));   // $vars = the pieces at another price than the first (Multi price)
         // Book: the menu's combo groups. Any N pieces of a group = one combo (group discount %); the pieces that do not fill a combo are sold at the item's own discount.
         // The cashier only sends the free coupon he chose for each formed combo: combos = [{id: group id, coupons: [free coupon id, ...]}]
         $cwant = []; $combosToday = []; $cpick = []; $splitIn = [];
@@ -211,14 +206,14 @@ try {
         };
         ksort($want);
         foreach ($want as $id => $q) {
+            $pts = mp_parts($db[$id], $q, $vars[$id] ?? []); $pk = isset($packWant[$id]) ? round((float)$db[$id]['pack_charge'], 2) : 0.0;   // packing is added after the discount
             if ($book) {
-                $price = (float)$db[$id]['price']; $idisc = (float)$db[$id]['discount_pct']; $inAll = 0;
-                $pk = isset($packWant[$id]) ? round((float)$db[$id]['pack_charge'], 2) : 0.0;   // Book: packing is added after the discount
-                foreach ($combosToday as $gid => $gr) { $inC = (int)($splitIn[$gid][$id] ?? 0); if ($inC < 1) continue; $inAll += $inC;   // an item can sit in several combos: one line for each combo
-                    $addLine($id, round(disc_price($price, (float)$gr['disc']) + $pk, 2), round($price, 2), (float)$gr['disc'], $gr['name'], $inC, $pk); }   // inside a combo: the combo discount only (the item discount is not added)
-                if ($q - $inAll > 0) $addLine($id, round(disc_price($price, $idisc) + $pk, 2), round($price, 2), $idisc, null, $q - $inAll, $pk);
+                $idisc = (float)$db[$id]['discount_pct']; $nd = []; foreach ($combosToday as $gid => $gr) if (($inC = (int)($splitIn[$gid][$id] ?? 0)) > 0) $nd[$gid] = $inC;
+                [$inP, $out] = mp_fit($pts, $nd, combo_left_mode());
+                foreach ($inP as $gid => $ps) { $gr = $combosToday[$gid]; foreach ($ps as [$price, $n]) $addLine($id, round(disc_price($price, (float)$gr['disc']) + $pk, 2), $price, (float)$gr['disc'], $gr['name'], $n, $pk); }   // an item can sit in several combos: one line for each combo; inside a combo: the combo discount only (the item discount is not added)
+                foreach ($out as [$price, $n]) $addLine($id, round(disc_price($price, $idisc) + $pk, 2), $price, $idisc, null, $n, $pk);
             }
-            else { $pk = isset($packWant[$id]) ? round((float)$db[$id]['pack_charge'], 2) : 0.0; $addLine($id, round((float)$db[$id]['price'] + $pk, 2), round((float)$db[$id]['price'], 2), 0.0, null, $q, $pk); }
+            else foreach ($pts as [$price, $n]) $addLine($id, round($price + $pk, 2), $price, 0.0, null, $n, $pk);
         }
 
         if ($book) $lines = cart_round($lines, $stallId);   // Book: full rupees
@@ -262,7 +257,7 @@ try {
                     $ins = $pdo->prepare('INSERT INTO order_items (order_id, item_id, item_name, price, weight, qty, pack_charge' . ($book ? ', list_price, discount_pct, combo_name' : '') . ($sellerOff ? ', delivered_qty' : '') . ') VALUES (?,?,?,?,?,?,?' . ($book ? ',?,?,?' : '') . ($sellerOff ? ',?' : '') . ')');
                     foreach ($pLines as $L) {
                         $id = $L['id'];
-                        $ins->execute(array_merge([$thisId, $id, $db[$id]['name'], $L['unit'], $db[$id]['weight'], $L['q'], $L['pk']], $book ? [$L['list'], $L['disc'], $L['combo']] : [], $sellerOff ? [$offFor((int)$id) ? $L['q'] : 0] : []));
+                        $ins->execute(array_merge([$thisId, $id, mp_name($db[$id], (float)$L['list'], $stallId), $L['unit'], $db[$id]['weight'], $L['q'], $L['pk']], $book ? [$L['list'], $L['disc'], $L['combo']] : [], $sellerOff ? [$offFor((int)$id) ? $L['q'] : 0] : []));
                         $lineId = (int)$pdo->lastInsertId();   // read it right after the INSERT (an UPDATE resets it)
                         pool_use($pdo, $stallId, $lineId, (int)$id, (int)$L['q']);   // the stock item (dish) of this item goes down
                         if ($sellerOff && $offFor((int)$id)) {

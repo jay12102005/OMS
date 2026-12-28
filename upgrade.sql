@@ -1247,3 +1247,26 @@ ALTER TABLE mfg_order_items ADD COLUMN IF NOT EXISTS want_packets INT UNSIGNED N
 
 -- 105. DIRECT PACKAGING takes packets out of the godown stock to pack them again: mfg_order_items.out_qty = pieces taken, out_weight = grams of one piece at that moment. Loose = out_qty x out_weight in kg. Cancel / Reject bring the pieces back.
 ALTER TABLE mfg_order_items ADD COLUMN IF NOT EXISTS out_qty INT UNSIGNED NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS out_weight DECIMAL(10,2) NULL DEFAULT NULL;
+
+-- 106. MULTI PRICE: items.multi_price = the tick "Multi price" on the Items page. item_multi_prices = the other sale prices of such an item (the first one stays in items.price / item_prices); country_id 0 = the first country. Typed on Define sale price, picked by the Coupon Cashier / Order person. Needs section 99.
+ALTER TABLE items ADD COLUMN IF NOT EXISTS multi_price TINYINT(1) NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS item_multi_prices (
+  item_id INT UNSIGNED NOT NULL,
+  country_id INT UNSIGNED NOT NULL DEFAULT 0,
+  price DECIMAL(10,2) NOT NULL,
+  sort_order SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (item_id, country_id, price),
+  CONSTRAINT fk_imp_item FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- 107. GODOWN STOCK REPORT (Godown Admin > Reports): godown_log = every change of the godown stock (items.warehouse_stock) from now on. kind: in = added / returned, out = sent, start = the day the history begins.
+CREATE TABLE IF NOT EXISTS godown_log (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  event_id INT UNSIGNED NOT NULL,
+  item_id INT UNSIGNED NOT NULL DEFAULT 0,
+  qty INT NOT NULL DEFAULT 0,
+  kind VARCHAR(6) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_gl (event_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+INSERT INTO godown_log (event_id, kind) SELECT e.id, 'start' FROM events e WHERE NOT EXISTS (SELECT 1 FROM godown_log g WHERE g.event_id = e.id);

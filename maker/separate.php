@@ -5,7 +5,7 @@ require_once __DIR__ . '/../includes/layout.php';
 require_once __DIR__ . '/../includes/mfg.php';
 $me = require_login(['maker']);
 $pdo = db(); $items = $hist = [];
-if (mfg_ready()) { $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ? AND is_active = 1 ORDER BY name'); $q->execute([ev()]); foreach ($q->fetchAll() as $r) if (isset(bom_cats()[$r['cat_key']])) $items[(int)$r['id']] = $r; }
+if (mfg_ready()) { $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ? AND is_active = 1 ORDER BY ' . code_order_sql('')); $q->execute([ev()]); foreach ($q->fetchAll() as $r) if (isset(bom_cats()[$r['cat_key']])) $items[(int)$r['id']] = $r; }
 if (mfg_ready() && $_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify(); $fresh = mfg_nonce_ok(); $qty = mfg_post_qty($_POST['qty'] ?? []);
     if (!$fresh) flash(t('mfg.err_dup'), 'error');

@@ -151,17 +151,17 @@ function ir_pdf(string $docTitle, array $sections): string {
     return $pdf->output();
 }
 /** Print-ready page (the browser's "Save as PDF" handles every script, also Gujarati / Hindi) */
-function ir_print_html(string $title, string $sub, array $tables): void {
+function ir_print_html(string $title, string $sub, array $tables, string $base = ''): void {   // $base = the name of the PDF
     bk_hook('doc', [$title, $sub, array_map(fn($tb) => $tb + ['k' => 'table'], $tables)]);
     $land = false;   // always A4 portrait
     $wide = false; foreach ($tables as $tb) if (count($tb['head']) > 6) $wide = true;   // many columns: smaller text so that they fit the portrait width
     $W = $land ? '297mm' : '210mm';
-    ?><!DOCTYPE html><html lang="<?= e(current_lang()) ?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title><?= e($title) ?></title>
+    ?><!DOCTYPE html><html lang="<?= e(current_lang()) ?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><?= pdf_title($base !== '' ? $base : $title) ?>
 <style>@page{size:A4 <?= $land ? 'landscape' : 'portrait' ?>;margin:10mm}*{box-sizing:border-box}
 body{margin:0;background:#dfe5e9;font:11px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Gujarati","Noto Sans Devanagari","Nirmala UI","Shruti","Mangal",sans-serif;color:#172a3a}
 .bar{position:sticky;top:0;z-index:5;background:#172a3a;color:#fff;padding:.6rem 1rem;display:flex;gap:.8rem;align-items:center;flex-wrap:wrap}.bar span{flex:1;font-size:13px}.bar button{font:inherit;font-weight:600;border:0;border-radius:6px;padding:.45rem .9rem;cursor:pointer}.bar .p{background:#0b6e5f;color:#fff}.bar .c{background:transparent;color:#fff;border:1px solid #fff5}
 .page{width:<?= $W ?>;max-width:100%;margin:14px auto;background:#fff;padding:10mm;box-shadow:0 2px 12px rgba(0,0,0,.18);min-height:<?= $land ? '210mm' : '297mm' ?>}
-h1{font-size:18px;margin:0}h2{font-size:13px;margin:16px 0 5px;color:#0b6e5f}.sub{color:#5f7080;margin:2px 0}table{width:100%;border-collapse:collapse;margin-bottom:4px}th{background:#0b6e5f;color:#fff;text-align:left;padding:4px <?= $wide ? '3px' : '6px' ?>;font-size:<?= $wide ? '9' : '10.5' ?>px}td{font-size:<?= $wide ? '9.5' : '11' ?>px;padding:4px <?= $wide ? '3px' : '6px' ?>;border-bottom:1px solid #d5dde2;vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap}tr{break-inside:avoid}thead{display:table-header-group}.r{text-align:right}tr.b td{font-weight:700;background:#f1f6f4}.small{font-size:10px;color:#5f7080}
+h1{font-size:18px;margin:0}h2{font-size:13px;margin:16px 0 5px;color:#0b6e5f}.sub{color:#5f7080;margin:2px 0}table{width:100%;border-collapse:collapse;margin-bottom:4px}th{background:#0b6e5f;color:#fff;text-align:left;padding:4px <?= $wide ? '3px' : '6px' ?>;font-size:<?= $wide ? '9' : '10.5' ?>px}td{font-size:<?= $wide ? '9.5' : '11' ?>px;padding:4px <?= $wide ? '3px' : '6px' ?>;border-bottom:1px solid #d5dde2;vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap}tr{break-inside:avoid}thead{display:table-header-group}.r{text-align:right}td.r{font-size:<?= $wide ? '10.6' : '12.3' ?>px;font-weight:600;color:#000}tr.b td{font-weight:700;background:#f1f6f4}tr.b td.r{font-weight:800}.small{font-size:10px;color:#5f7080}
 @media print{body{background:#fff}.bar{display:none}.page{width:auto;max-width:none;margin:0;padding:0;box-shadow:none;min-height:0}th,tr.b td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>
 <div class="bar"><span><?= e(t('exp.pdf_hint')) ?></span><button class="p" onclick="window.print()"><?= e(t('exp.print_btn')) ?></button><button class="c" onclick="window.close()"><?= e(t('common.close')) ?></button></div>
 <div class="page"><h1><?= e(report_brand()) ?></h1><div class="sub"><b><?= e($title) ?></b></div><div class="sub"><?= e($sub) ?> &nbsp;|&nbsp; <?= e(t('exp.generated')) ?>: <?= e(fmt_dt(time())) ?></div>

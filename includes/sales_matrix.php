@@ -185,12 +185,12 @@ function matrix_mix(PDO $pdo, array $m, array $stallIds, string $views, int $ite
     $w = cat_exact_sql('o.category', (string)($m['cat'] ?? '')) . ($itemId ? ' AND oi.item_id = ' . $itemId : '') . (order_items_has_is_open() ? ' AND oi.is_open = 1' : '')
        . ($ct === 'combo' ? " AND $cmb" : ($ct === 'nocombo' ? " AND NOT ($cmb)" : (strncmp($ct, 'c:', 2) === 0 ? ' AND oi.combo_name = ' . $pdo->quote(substr($ct, 2)) : '')));
     $d = "DATE(DATE_SUB(o.created_at, INTERVAL $H HOUR))"; $col = $many ? "CONCAT(o.stall_id, '|', $d)" : ($rg ? $d : 'o.stall_id');
-    $q = $pdo->prepare("SELECT x.item_id, x.ck, x.s, SUM(x.q) q, SUM(x.q * x.net) a, SUM(x.q * x.pc) p FROM (SELECT oi.item_id, $col ck, CASE WHEN $sus THEN 1 ELSE 0 END s, oi.qty - oi.delivered_qty q, oi.price - oi.pack_charge net, oi.pack_charge pc
+    $ik = mp_key_sql(); $q = $pdo->prepare("SELECT x.item_id, x.ck, x.s, SUM(x.q) q, SUM(x.q * x.net) a, SUM(x.q * x.pc) p FROM (SELECT $ik item_id, $col ck, CASE WHEN $sus THEN 1 ELSE 0 END s, oi.qty - oi.delivered_qty q, oi.price - oi.pack_charge net, oi.pack_charge pc
         FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.stall_id IN ($in) AND o.created_at >= DATE_ADD(?, INTERVAL $H HOUR) AND o.created_at < DATE_ADD(?, INTERVAL " . (24 + $H) . " HOUR)$w) x WHERE x.q > 0 GROUP BY x.item_id, x.ck, x.s");
     $q->execute([$m['from'], $m['to']]); $open = []; $sum = array_fill_keys(array_keys($kinds), [0, 0.0, 0.0]); $has = [];
     foreach ($q->fetchAll() as $r) {
         $k = (int)$r['s'] ? 'susp' : 'unsold'; if (!isset($kinds[$k])) continue;
-        $open[(int)$r['item_id']][(string)$r['ck']][$k] = [(int)$r['q'], (float)$r['a']]; $has[(int)$r['ck']] = 1;
+        $open[$r['item_id']][(string)$r['ck']][$k] = [(int)$r['q'], (float)$r['a']]; $has[(int)$r['ck']] = 1;
         $sum[$k] = [$sum[$k][0] + (int)$r['q'], $sum[$k][1] + (float)$r['a'], $sum[$k][2] + (float)$r['p']];
     }
     // the columns: every stall with its dates + total, or the dates, or the stalls
@@ -206,9 +206,9 @@ function matrix_mix(PDO $pdo, array $m, array $stallIds, string $views, int $ite
         }
     } else { foreach ($m['stalls'] as $s) $slots[] = ['id' => (string)$s['id'], 'name' => $s['name']]; $heads[] = [$m['colhead'] ?? t('common.stall'), count($slots)]; }
     // the rows: everything sold + every item that has open packets, in the order of the sheet
-    $items = []; if ($sold) foreach ($m['items'] as $it) $items[(int)$it['id']] = $it;
-    if ($miss = array_diff(array_keys($open), array_keys($items))) foreach ($pdo->query('SELECT id, name, ' . ctry_report_price() . ' FROM items WHERE id IN (' . implode(',', array_map('intval', $miss)) . ')')->fetchAll() as $r) $items[(int)$r['id']] = ['id' => (int)$r['id'], 'name' => $r['name'], 'per' => [], 'qty' => 0, 'rate' => (float)$r['price'], 'amt' => 0.0, 'cb' => []];
-    ksort($items); $rows = []; $qty = []; $amt = [];
+    $items = []; if ($sold) foreach ($m['items'] as $it) $items[$it['id']] = $it;
+    if ($miss = array_diff(array_keys($open), array_keys($items))) foreach ($pdo->query('SELECT id, name, ' . ctry_report_price() . ' FROM items WHERE id IN (' . implode(',', array_map('intval', $miss)) . ')')->fetchAll() as $r) foreach ($miss as $mk) if ((int)$mk === (int)$r['id']) $items[$mk] = ['id' => $mk, 'name' => is_int($mk) ? $r['name'] : mp_label($r['name'], (float)explode('@', $mk)[1]), 'per' => [], 'qty' => 0, 'rate' => (float)$r['price'], 'amt' => 0.0, 'cb' => []];
+    $items = by_code($items, 'id'); if (mp_ids()) uksort($items, fn($a, $b) => (int)$a === (int)$b ? strnatcmp((string)$a, (string)$b) : 0); $rows = []; $qty = []; $amt = [];
     foreach ($items as $id => $it) {
         $row = ['name' => $it['name'], 'rate' => (float)$it['rate'], 'c' => [], 'q' => array_fill_keys(array_keys($kinds), 0), 'a' => array_fill_keys(array_keys($kinds), 0.0), 'cb' => $it['cb'] ?? []];
         if ($sold) { $row['q']['sold'] = (int)$it['qty']; $row['a']['sold'] = (float)$it['amt']; $sum['sold'][0] += (int)$it['qty']; $sum['sold'][1] += (float)$it['amt']; }
@@ -306,9 +306,9 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
     $colExpr = $byDate ? $dCol('o.stall_id', "DATE(DATE_SUB(d.delivered_at, INTERVAL $H HOUR))") : 'o.stall_id';
     $bk = function_exists('is_book') && is_book() && function_exists('disc_ready') && disc_ready() && $src === 'orders';   // Satsang Sahitya Store: the sheet shows the ORIGINAL price; the discount (item + combo) is one line below
     $net = '(oi.price - oi.pack_charge)'; $lst = $bk ? "(CASE WHEN COALESCE(oi.list_price, 0) > 0 THEN oi.list_price ELSE $net END)" : $net;
-    $st = $pdo->prepare("SELECT oi.item_id, $colExpr sid, SUM(d.qty) q, SUM(d.qty * $lst) amt, " . ($bk ? "SUM(d.qty * ($lst - $net))" : '0') . " dsc, SUM(d.qty * oi.pack_charge) pack
+    $ik = mp_key_sql(); $st = $pdo->prepare("SELECT $ik item_id, $colExpr sid, SUM(d.qty) q, SUM(d.qty * $lst) amt, " . ($bk ? "SUM(d.qty * ($lst - $net))" : '0') . " dsc, SUM(d.qty * oi.pack_charge) pack
         FROM deliveries d JOIN order_items oi ON oi.id = d.order_item_id JOIN orders o ON o.id = oi.order_id
-        WHERE o.stall_id IN ($in) AND " . $day('d.delivered_at') . $oCat . ($itemId ? ' AND oi.item_id = ' . $itemId : '') . $cfilter . " GROUP BY oi.item_id, $colExpr");
+        WHERE o.stall_id IN ($in) AND " . $day('d.delivered_at') . $oCat . ($itemId ? ' AND oi.item_id = ' . $itemId : '') . $cfilter . " GROUP BY 1, $colExpr");
     $st->execute(array_merge($stallIds, [$from, $to]));
     $sold = []; $packTotal = 0.0; $dayAmt = [];
     $godown = $src === 'godown';
@@ -326,18 +326,18 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
         foreach ($rowsG as $r) { $k = (int)$r['item_id']; $ck = $byDate ? (string)$r['sid'] : (int)$r['sid']; $sold[$k][$ck] = ['q' => ($sold[$k][$ck]['q'] ?? 0) + (int)$r['q'], 'amt' => 0.0]; }
     }
     foreach ($godown ? [] : $st->fetchAll() as $r) {
-        $k = (int)$r['item_id']; $ck = $byDate ? (string)$r['sid'] : (int)$r['sid'];
+        $k = $r['item_id']; $ck = $byDate ? (string)$r['sid'] : (int)$r['sid'];
         $sold[$k][$ck] = ['q' => (int)$r['q'], 'amt' => (float)$r['amt'], 'dsc' => (float)$r['dsc']]; $discTotal = ($discTotal ?? 0.0) + (float)$r['dsc'];
         $packTotal += (float)$r['pack'];
         if ($byDate) $dayAmt[$ck] = ($dayAmt[$ck] ?? 0.0) + (float)$r['amt'];
     }
     $csplit = []; $ccols = []; $cbA = []; $camt = ['col' => [], 'cb' => []];   // item id => [combo => qty, '' => qty of single pieces]; the columns
     if ($split) {
-        $cq = $pdo->prepare("SELECT oi.item_id, COALESCE(oi.combo_name, '') cn, SUM(d.qty) q, SUM(d.qty * $lst) a, SUM(d.qty * $net) f
+        $cq = $pdo->prepare("SELECT $ik item_id, COALESCE(oi.combo_name, '') cn, SUM(d.qty) q, SUM(d.qty * $lst) a, SUM(d.qty * $net) f
             FROM deliveries d JOIN order_items oi ON oi.id = d.order_item_id JOIN orders o ON o.id = oi.order_id
-            WHERE o.stall_id IN ($in) AND " . $day('d.delivered_at') . $oCat . ($itemId ? ' AND oi.item_id = ' . $itemId : '') . " GROUP BY oi.item_id, COALESCE(oi.combo_name, '')");
+            WHERE o.stall_id IN ($in) AND " . $day('d.delivered_at') . $oCat . ($itemId ? ' AND oi.item_id = ' . $itemId : '') . " GROUP BY 1, COALESCE(oi.combo_name, '')");
         $cq->execute(array_merge($stallIds, [$from, $to])); $ccols = matrix_combos($pdo, $from, $to);   // one column for every combo of these days, then the single pieces
-        foreach ($cq->fetchAll() as $r) { $ck = matrix_ckey((string)$r['cn']); if ($ck !== '') $ccols[$ck] ??= trim((string)$r['cn']); $csplit[(int)$r['item_id']][$ck] = ($csplit[(int)$r['item_id']][$ck] ?? 0) + (int)$r['q']; $cbA[(int)$r['item_id']][] = [$ck, (float)$r['a'], (float)$r['f']]; }
+        foreach ($cq->fetchAll() as $r) { $ck = matrix_ckey((string)$r['cn']); if ($ck !== '') $ccols[$ck] ??= trim((string)$r['cn']); $csplit[$r['item_id']][$ck] = ($csplit[$r['item_id']][$ck] ?? 0) + (int)$r['q']; $cbA[$r['item_id']][] = [$ck, (float)$r['a'], (float)$r['f']]; }
         $ccols[''] = t('ct.single');
     }
     $realStalls = $stalls; $groups = [];
@@ -359,9 +359,13 @@ function sales_matrix(PDO $pdo, array $stallIds, string $from, string $to, strin
         }
     }
     // every sellable item is a row (also an item that was hidden later but sold in these days)
-    $items = [];
-    foreach ($pdo->query('SELECT id, name, ' . ctry_report_price() . ', is_active FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0' . $iCat . ($itemId ? ' AND id = ' . $itemId : '') . ' ORDER BY id')->fetchAll() as $i) {
-        $id = (int)$i['id'];
+    $items = []; $vk = []; foreach (array_keys($sold) as $k) if (!is_int($k)) $vk[(int)$k][] = $k;   // an item with Multi price: one row for every price it was sold at
+    $rowsI = []; foreach ($pdo->query('SELECT id, name, ' . ctry_report_price() . ', is_active FROM items WHERE event_id = ' . ev() . ' AND stock_only = 0' . $iCat . ($itemId ? ' AND id = ' . $itemId : '') . ' ORDER BY ' . code_order_sql(''))->fetchAll() as $i) {
+        if (empty($vk[(int)$i['id']])) { $rowsI[] = $i; continue; }
+        $ks = $vk[(int)$i['id']]; natsort($ks); foreach ($ks as $k) $rowsI[] = ['id' => $k, 'name' => mp_label($i['name'], (float)explode('@', $k)[1])] + $i;
+    }
+    foreach ($rowsI as $i) {
+        $id = is_int($i['id']) || ctype_digit($i['id']) ? (int)$i['id'] : $i['id'];
         if ((int)$i['is_active'] !== 1 && empty($sold[$id])) continue;
         $per = []; $tq = 0; $ta = 0.0; $sq = 0;
         foreach ($stalls as $s) {

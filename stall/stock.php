@@ -91,6 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $left = $pdo->prepare('SELECT warehouse_stock FROM items WHERE id = ?'); $left->execute([$id]); $left = (int)$left->fetchColumn();
                     throw new RuntimeException($left < 1 ? t('so.err_wh_none', ['name' => $byId[$id]['name']]) : t('so.err_wh_only', ['name' => $byId[$id]['name'], 'n' => $left]));
                 }
+                wh_log($pdo, (int)$id, (int)$q, 'out');
             }
             $pdo->prepare('INSERT INTO stock_orders (stall_id, created_by) VALUES (?,?)')->execute([$sid, $me['id']]);
             $oid = (int)$pdo->lastInsertId();
@@ -121,7 +122,7 @@ $lines = [];
 if ($orders) {
     $ids = array_column($orders, 'id');
     $q = $pdo->prepare('SELECT * FROM stock_order_items WHERE stock_order_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY id'); $q->execute($ids);
-    foreach ($q->fetchAll() as $r) $lines[$r['stock_order_id']][] = $r;
+    foreach (by_code($q->fetchAll()) as $r) $lines[$r['stock_order_id']][] = $r;
 }
 $forBy = so_for_map(array_map(fn($l) => (int)$l['id'], array_merge([], ...array_values($lines))));
 $dirHist = []; if (dst_ready()) { $par2 = [$sid]; $dw2 = day_sql('d.created_at', $day, $par2); $dq = $pdo->prepare('SELECT d.*, u.name AS by_name FROM stall_direct_stock d JOIN users u ON u.id = d.added_by WHERE d.stall_id = ?' . $dw2 . ' ORDER BY d.id DESC LIMIT 200'); $dq->execute($par2); $dirHist = $dq->fetchAll(); }
@@ -177,7 +178,7 @@ render_stall_bar($me, $stall, 'stock');
       <?php foreach ($ci as $i): ?>
         <tr<?php if ($__both): ?> data-sog="<?= $i['stock_only'] ? 's' : 'm' ?>"<?= $i['stock_only'] ? ' hidden' : '' ?><?php endif; ?>>
           <td data-label="<?= e(t('th.item')) ?>"><b><?= e($i['name']) ?></b><?= item_code_tag($i) ?><?= $i['stock_only'] ? ' <span class="badge b-grey">' . e(t('so.stock_only_badge')) . '</span>' : '' ?></td>
-          <td data-label="<?= e(t('th.price')) ?>" class="num"><?= (float)$i['price'] > 0 ? '<b>' . e(money($i['price'])) . '</b>' : '–' ?></td>
+          <td data-label="<?= e(t('th.price')) ?>" class="num"><?= (float)$i['price'] > 0 ? '<b>' . e(money($i['price']) . mp_more((int)$i['id'], (float)$i['price'], ctry_alt($sid))) . '</b>' : '–' ?></td>
           <td data-label="<?= e(t('so.current_stock')) ?>" class="num"><?= number_format((int)$i['stock']) ?></td>
           <?php $__direct = !gd_item_on((int)$i['id'], (string)($i['category'] ?? 'nasta')); $__anyDirect = ($__anyDirect ?? false) || $__direct; ?>
           <?php if ($__direct && $gdrClosed && isset($gdrSubj[(int)$i['id']])): ?>

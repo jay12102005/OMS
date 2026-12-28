@@ -16,7 +16,7 @@ if ($ready) {
     $q->execute($par); $rows = $q->fetchAll();
     if ($rows) {
         $q = $pdo->query('SELECT * FROM godown_bhet_items WHERE bhet_id IN (' . implode(',', array_map('intval', array_column($rows, 'id'))) . ') ORDER BY id');
-        foreach ($q->fetchAll() as $r) $lines[$r['bhet_id']][] = $r;
+        foreach (by_code($q->fetchAll()) as $r) $lines[$r['bhet_id']][] = $r;
         foreach ($rows as $r) $sum += (float)$r['total_value'];
     }
 }
@@ -27,7 +27,7 @@ if ($ready && ($f = doc_requested()) !== '') {   // Word / PDF: every record wit
         'head' => [t('th.item'), t('th.price'), t('th.qty'), t('bhet.th_val')],
         'rows' => array_merge(array_map(fn($l) => [$l['item_name'], (float)$l['price'], (int)$l['qty'], (float)($l['qty'] * $l['price'])], $lines[$o['id']] ?? []), [['c' => [t('bhet.total'), '', '', (float)$o['total_value']], 'b' => true]]), 'align' => ['L', 'R', 'R', 'R']];
     if (!$rows) $blocks[] = ['k' => 'text', 'text' => t('bhet.none')];
-    doc_send($f, t('bhet.tab_godown'), t('bhet.godown_sub'), $blocks, 'godown-bhet-records-' . date('Y-m-d'));
+    doc_send($f, t('bhet.tab_godown'), t('bhet.godown_sub'), $blocks, 'godown-bhet-records-' . ($day[0] === 'all' ? 'all-dates' : $day[0]));
 }
 render_header(t('bhet.tab_godown'), 'bhet');
 ?>

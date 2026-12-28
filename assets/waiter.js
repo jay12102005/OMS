@@ -2,8 +2,9 @@
 (() => {
   const {t, esc, money, toast, get, post, postSafe, newRid} = OMS, API = PAGE.api, $ = id => document.getElementById(id);
   const SP = {1: 'js.dn_low', 2: 'js.dn_medium', 3: 'js.dn_high'}, sp = n => n ? `<span class="spice s${n}">🌶 ${esc(t(SP[n]))}</span>` : '';
-  let tables = [], cur = null, bill = null, items = [], q = '', draft = {}, pick = {}, busy = false, no = 0, prepWas = null, rejWas = {}, pend = null, lastT = '', lastB = '';
-  const k = (id, s) => id + '|' + s, sel = i => i.spicy ? (pick[i.id] || 2) : 0, item = id => items.find(x => x.id === +id);
+  let tables = [], cur = null, bill = null, items = [], q = '', draft = {}, pick = {}, pr = {}, busy = false, no = 0, prepWas = null, rejWas = {}, pend = null, lastT = '', lastB = '';
+  const k = (id, s) => id + '|' + s + '|' + (priceOf(id) ?? ''), priceOf = id => { const i = item(id), p = pr[id]; return i && (i.prices || []).slice(1).includes(p) ? p : null; };   // a draft line = item | spicy level | price (empty = the first price)
+  const sel = i => i.spicy ? (pick[i.id] || 2) : 0, item = id => items.find(x => x.id === +id);
   const count = id => Object.keys(draft).filter(x => x.split('|')[0] === String(id)).reduce((a, x) => a + draft[x], 0);
 
   function drawTables() {
@@ -24,13 +25,13 @@
   function drawMenu() {
     const f = items.filter(i => !q || i.name.toLowerCase().includes(q)), cats = [...new Set(f.map(i => i.cat))];
     $('wtMenu').innerHTML = cats.map(c => `<h3 class="wt-cat">${esc(c)}</h3><div class="wt-menu">${f.filter(i => i.cat === c).map(i => { const s = sel(i), n = draft[k(i.id, s)] || 0, off = i.stopped || i.stock < 1;
-      return `<div class="wt-item ${off ? 'off' : ''} ${count(i.id) ? 'on' : ''}" data-i="${i.id}"><b>${esc(i.name)}</b><div class="wt-pr">${i.stopped === 2 ? '' : money(i.price)} <small class="muted">${esc(off ? t('js.dn_out') : t('js.dn_left', {n: i.stock}))}</small></div>
-        ${i.spicy ? `<div class="wt-sp">${[1, 2, 3].map(x => `<button type="button" data-s="${x}" class="s${x} ${s === x ? 'sel' : ''}">${esc(t(SP[x]))}</button>`).join('')}</div>` : ''}
+      return `<div class="wt-item ${off ? 'off' : ''} ${count(i.id) ? 'on' : ''}" data-i="${i.id}"><b>${esc(i.name)}</b><div class="wt-pr">${i.stopped === 2 ? '' : (i.prices ? `<select class="mp-sel" data-p="${i.id}" aria-label="${esc(t('js.mp_pick'))}">${i.prices.map((p, x) => `<option value="${x ? p : ''}" ${(x ? p : null) === priceOf(i.id) ? 'selected' : ''}>${esc(money(p))}</option>`).join('')}</select>` : money(i.price))} <small class="muted">${esc(off ? t('js.dn_out') : t('js.dn_left', {n: i.stock}))}</small></div>
+        ${i.spicy ? `<div class="wt-sp">${[1, 2, 3].map(x => `<button type="button" data-s="${x}" class="s${x} ${s === x ? 'sel' : ''}" title="${esc(t(SP[x]))}" aria-label="${esc(t(SP[x]))}" aria-pressed="${s === x}"><span class="ch">${'<i></i>'.repeat(x)}</span></button>`).join('')}</div>` : ''}
         <div class="wt-qty"><button type="button" data-q="-1" ${n ? '' : 'disabled'}>−</button><b>${n}</b><button type="button" data-q="1" ${off ? 'disabled' : ''}>+</button></div></div>`; }).join('')}</div>`).join('') || `<p class="empty card">${esc(t(items.length ? 'js.dn_nofind' : 'js.dn_nomenu'))}</p>`;
   }
   function drawBar() {
     const ks = Object.keys(draft).filter(x => draft[x] > 0 && item(x.split('|')[0])), bar = $('wtBar'); bar.hidden = !ks.length || (bill && bill.state === 'pay'); if (bar.hidden) return;
-    let sum = 0; const l = ks.map(x => { const [id, s] = x.split('|'), i = item(id); sum += i.price * draft[x]; return `<li><b>${draft[x]} ×</b> ${esc(i.name)} ${sp(+s)} <button type="button" data-x="${x}">✕</button></li>`; }).join('');
+    let sum = 0; const l = ks.map(x => { const [id, s, p] = x.split('|'), i = item(id); sum += (p ? +p : i.price) * draft[x]; return `<li><b>${draft[x]} ×</b> ${esc(i.name)}${i.prices ? ' (' + esc(money(p ? +p : i.price)) + ')' : ''} ${sp(+s)} <button type="button" data-x="${x}">✕</button></li>`; }).join('');
     bar.innerHTML = `<ul>${l}</ul><button type="button" class="btn btn-primary btn-lg" data-add ${busy ? 'disabled' : ''}>${esc(t('js.dn_add'))} · ${money(sum)}</button>`;
   }
   async function refresh() {
@@ -39,11 +40,11 @@
       const r = await get(API + '?action=list'), b = cur ? await get(API + '?action=table&id=' + cur.id) : null, m = cur ? await get(API + '?action=menu') : null; if (n !== no) return;
       if (prepWas) r.tables.forEach(x => { if (x.state === 'free') return; if (x.rej > (rejWas[x.bill] || 0)) toast(t('js.dn_rej_note', {t: x.name}), 'error'); if (prepWas[x.bill] > 0 && !x.prep && x.qty) toast(t('js.dn_food_ready', {t: x.name}), 'success'); });
       prepWas = Object.fromEntries(r.tables.map(x => [x.bill, x.prep])); rejWas = Object.fromEntries(r.tables.map(x => [x.bill, x.rej])); tables = r.tables; drawTables();
-      if (cur && b) { bill = b.bill; if (JSON.stringify(items) !== JSON.stringify(m.items)) { items = m.items; drawMenu(); } drawBill(); }
+      if (cur && b) { bill = b.bill; if (JSON.stringify(items) !== JSON.stringify(m.items) && !document.activeElement?.matches('select[data-p]')) { items = m.items; drawMenu(); } drawBill(); }
       $('wtUpd').textContent = new Date().toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', second: '2-digit'}); document.body.classList.remove('offline');
     } catch (e) { if (n === no) { document.body.classList.add('offline'); $('wtUpd').textContent = t('sales.offline'); if (!e.net) toast(e.message, 'error'); } }
   }
-  const show = x => { cur = x; bill = null; draft = {}; pick = {}; pend = null; items = []; q = ''; lastB = ''; $('wtSearch').value = ''; $('wtTables').hidden = !!x; $('wtOrder').hidden = !x; if (x) { drawBill(); $('wtMenu').innerHTML = `<p class="muted">${esc(t('js.loading'))}</p>`; } $('wtBar').hidden = true; scrollTo(0, 0); refresh(); };
+  const show = x => { cur = x; bill = null; draft = {}; pick = {}; pr = {}; pend = null; items = []; q = ''; lastB = ''; $('wtSearch').value = ''; $('wtTables').hidden = !!x; $('wtOrder').hidden = !x; if (x) { drawBill(); $('wtMenu').innerHTML = `<p class="muted">${esc(t('js.loading'))}</p>`; } $('wtBar').hidden = true; scrollTo(0, 0); refresh(); };
   $('wtTables').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) show(tables.find(x => x.id === +b.dataset.t)); });
   $('wtBack').addEventListener('click', () => { if (!Object.values(draft).some(Boolean) || confirm(t('js.dn_leave'))) show(null); });
   $('wtSearch').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); drawMenu(); });
@@ -53,13 +54,14 @@
     else { const x = k(i.id, sel(i)), d = +b.dataset.q; if (d > 0 && count(i.id) >= i.stock) return toast(t('js.dn_left', {n: i.stock}), 'error'); draft[x] = Math.max(0, (draft[x] || 0) + d); if (!draft[x]) delete draft[x]; }
     drawMenu(); drawBar();
   });
+  $('wtMenu').addEventListener('change', e => { const s = e.target; if (!s.matches('select[data-p]')) return; if (s.value) pr[s.dataset.p] = +s.value; else delete pr[s.dataset.p]; s.blur(); drawMenu(); });
   async function act(f) { if (busy) return; busy = true; no++; drawBar(); try { await f(); } catch (e) { toast(e.message, 'error'); } busy = false; lastB = ''; drawBill(); refresh(); }
   $('wtBar').addEventListener('click', e => {
     const x = e.target.closest('[data-x]'); if (x && !busy) { delete draft[x.dataset.x]; drawMenu(); drawBar(); return; }
     if (e.target.closest('[data-add]')) act(async () => {
-      const its = Object.keys(draft).filter(x => item(x.split('|')[0])).map(x => ({id: +x.split('|')[0], spice: +x.split('|')[1], qty: draft[x]})), sig = JSON.stringify([cur.id, its]);
+      const its = Object.keys(draft).filter(x => item(x.split('|')[0])).map(x => ({id: +x.split('|')[0], spice: +x.split('|')[1], qty: draft[x], ...(x.split('|')[2] ? {price: +x.split('|')[2]} : {})})), sig = JSON.stringify([cur.id, its]);
       if (!pend || pend.sig !== sig) pend = {sig, rid: newRid()};   // the answer was lost: the next press sends the same id, the server saves it once
-      const r = await postSafe(API + '?action=add', {table: cur.id, rid: pend.rid, items: its}); pend = null; draft = {}; pick = {}; bill = r.bill; drawMenu(); toast(t('js.dn_sent'), 'success'); scrollTo({top: 0, behavior: 'smooth'});
+      const r = await postSafe(API + '?action=add', {table: cur.id, rid: pend.rid, items: its}); pend = null; draft = {}; pick = {}; pr = {}; bill = r.bill; drawMenu(); toast(t('js.dn_sent'), 'success'); scrollTo({top: 0, behavior: 'smooth'});
     });
   });
   $('wtBill').addEventListener('click', e => {

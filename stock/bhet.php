@@ -14,7 +14,7 @@ if ($ready && isset($_GET['photo'])) gbhet_send_photo((int)$_GET['photo']);
 // the items that are in the godown (stock > 0), per category
 $data = []; $byId = [];
 if ($ready) {
-    $q = $pdo->prepare('SELECT id, name, ' . item_code_sel('') . 'category, price, warehouse_stock AS stock FROM items WHERE event_id = ? AND is_active = 1 AND warehouse_stock > 0 ORDER BY category, name'); $q->execute([ev()]);
+    $q = $pdo->prepare('SELECT id, name, ' . item_code_sel('') . 'category, price, warehouse_stock AS stock FROM items WHERE event_id = ? AND is_active = 1 AND warehouse_stock > 0 ORDER BY category, ' . code_order_sql('')); $q->execute([ev()]);
     foreach ($q->fetchAll() as $r) { $data[$r['category']][] = $r; $byId[(int)$r['id']] = $r; }
 }
 
@@ -42,6 +42,7 @@ if ($ready && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     $left = $pdo->prepare('SELECT warehouse_stock FROM items WHERE id = ? AND event_id = ?'); $left->execute([$id, ev()]); $left = (int)$left->fetchColumn();
                     throw new RuntimeException($left < 1 ? t('gbhet.err_none', ['name' => $byId[$id]['name']]) : t('gbhet.err_only', ['name' => $byId[$id]['name'], 'n' => $left]));
                 }
+                wh_log($pdo, (int)$id, (int)$q, 'out');
                 $total += $q * (float)$byId[$id]['price'];
             }
             $pdo->prepare('INSERT INTO godown_bhet_records (event_id, created_by, total_value, photo) VALUES (?,?,?,?)')->execute([ev(), $me['id'], round($total, 2), $photo]);
@@ -116,7 +117,7 @@ render_header(t('gbhet.menu'), 'gbhet');
   <h2><?= e(t('bhet.history')) ?></h2>
 <?= day_bar($day) ?>
   <?php if (!$hist): ?><p class="empty"><?= e(t('bhet.none')) ?></p><?php endif; ?>
-  <?php if ($hist): $hi = []; $iq = $pdo->query('SELECT * FROM godown_bhet_items WHERE bhet_id IN (' . implode(',', array_map('intval', array_column($hist, 'id'))) . ') ORDER BY id'); foreach ($iq->fetchAll() as $x) $hi[$x['bhet_id']][] = $x; ?>
+  <?php if ($hist): $hi = []; $iq = $pdo->query('SELECT * FROM godown_bhet_items WHERE bhet_id IN (' . implode(',', array_map('intval', array_column($hist, 'id'))) . ') ORDER BY id'); foreach (by_code($iq->fetchAll()) as $x) $hi[$x['bhet_id']][] = $x; ?>
   <div class="bh-hist">
     <?php foreach ($hist as $h): ?>
     <div class="bh-rec"><a href="<?= e(url('stock/bhet.php?photo=' . (int)$h['id'])) ?>" target="_blank"><img loading="lazy" src="<?= e(url('stock/bhet.php?photo=' . (int)$h['id'])) ?>" alt=""></a>

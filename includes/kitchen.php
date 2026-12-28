@@ -7,10 +7,10 @@ function kt_ready(): bool {
     if ($r === null) { try { $r = schema_has("SHOW COLUMNS FROM orders LIKE 'table_no'") && schema_has("SHOW COLUMNS FROM stalls LIKE 'kitchen_tick'"); } catch (Throwable $e) { $r = false; } }
     return $r;
 }
-/** stall id => [on (Yes / No in the form), active (Yes + somebody works there), table] of the open event */
+/** stall id => [on (Yes / No in the form), active (Yes + somebody works there), table] of the open event. The Book section has no kitchen. */
 function kt_all(): array {
     static $c = []; $ev = ev();
-    if (!kt_ready()) return [];
+    if (!kt_ready() || is_book()) return [];
     if (!isset($c[$ev])) {
         $c[$ev] = []; $q = db()->prepare("SELECT s.id, s.kitchen_on, s.table_on, (s.kitchen_on = 1 AND EXISTS (SELECT 1 FROM users u WHERE u.stall_id = s.id AND u.role = 'kitchen' AND u.is_active = 1)) AS act FROM stalls s WHERE s.event_id = ?"); $q->execute([$ev]);
         foreach ($q->fetchAll() as $r) $c[$ev][(int)$r['id']] = ['on' => (int)$r['kitchen_on'] === 1, 'active' => (int)$r['act'] === 1, 'table' => (int)$r['kitchen_on'] === 1 && (int)$r['table_on'] === 1];
@@ -50,7 +50,7 @@ function kt_tickets(PDO $pdo, int $sid, int $state, array $only = []): array {
     if ($only) $rows = array_values(array_filter($rows, fn($r) => in_array((int)$r['gid'], $only, true)));
     if (!$rows) return [];
     $code = $pdo->query('SELECT id, order_code FROM orders WHERE id IN (' . implode(',', array_unique(array_map(fn($r) => (int)$r['gid'], $rows))) . ')')->fetchAll(PDO::FETCH_KEY_PAIR);
-    $lines = []; foreach ($pdo->query('SELECT order_id, item_name, qty, delivered_qty, pack_charge FROM order_items WHERE order_id IN (' . implode(',', array_map(fn($r) => (int)$r['id'], $rows)) . ') ORDER BY id')->fetchAll() as $l) $lines[(int)$l['order_id']][] = $l;
+    $lines = []; foreach (by_code($pdo->query('SELECT order_id, item_id, item_name, qty, delivered_qty, pack_charge FROM order_items WHERE order_id IN (' . implode(',', array_map(fn($r) => (int)$r['id'], $rows)) . ') ORDER BY id')->fetchAll()) as $l) $lines[(int)$l['order_id']][] = $l;
     $out = [];
     foreach ($rows as $r) {
         $g = (int)$r['gid'];
