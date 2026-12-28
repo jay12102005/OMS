@@ -2268,7 +2268,7 @@ return [
     'stall.now_off' => '{stall} is OFF. Nobody of this stall can log in; people who are logged in now are out at their next click.',
     'stall.confirm_on' => 'Switch ON {stall}? Its people can log in again.',
     'stall.confirm_off' => 'Switch OFF {stall}? Nobody of this stall can log in or take orders. Collect its cash first: a stall that is OFF is not shown on the Cash Collection page.',
-    'stall.off_login' => 'This stall is switched off. This login is not available now.',
+    'stall.off_login' => 'You are not permitted to login. Please contact the Super Admin.',
     'mgr.title' => 'Raw material report',
     'mgr.note' => 'Opening + Inward − Outward = Closing. Every item is in its own scale; the total is made for each scale separately. Inward = stock added, Outward = stock dispatched to the manufacturer, used (Material use) or damaged (Damage return).',
     'gsr.menu' => 'Reports',
