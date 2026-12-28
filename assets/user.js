@@ -123,7 +123,7 @@
     n = Math.min(999, n); mp.add(key, n - (cart[id] || 0));
     if (n <= 0) { delete cart[id]; delete pack[id]; } else cart[id] = n;
     if (!Object.keys(cart).length) setTry(null);   // emptied: what comes now is another customer, never the order whose answer was lost (else two customers get one code)
-    if (shownCode) setCode('');                      // the next customer started: the code of the customer before goes away
+    nextCode();                      // the next customer started: the code of the customer before goes away
     save(); render();
   }
 
@@ -134,7 +134,7 @@
   const cbAll = OMS.comboAll({combos: () => COMBOS, item: id => byId[id], cart: () => cart, done: () => {
     mp.fit(); Object.keys(pack).forEach(k => { if (!cart[k]) delete pack[k]; });
     if (!Object.keys(cart).length) setTry(null);
-    if (shownCode) setCode('');
+    nextCode();
     save(); render();
   }});
 
@@ -142,6 +142,7 @@
   const stockTag = (s, stopped, total, unsold) => {
     if (stopped) return `<span class="stock stock-out">${esc(t(stopped === 2 ? 'js.no_price' : 'js.stopped'))}</span>`;
     const cls = s < 1 ? 'stock-out' : s <= LOW ? 'stock-low' : 'stock-ok';
+    if (PAGE.wh) return `<span class="stock ${cls}">${esc(t('js.wh_stock', {n: s}))}</span>`;   // POS / Use for godown of the Godown Admin
     return `<span class="stock ${cls}">${esc(t('js.stall_stock', {n: total}))}</span><span class="stock stock-unsold">${esc(t('js.unsold', {n: unsold}))}</span>`;
   };
 
@@ -159,6 +160,7 @@
           aria-label="${esc(t('shop.add_aria', {name: i.name}) + (n ? ', ' + t('shop.in_cart', {n}) : ''))}">
         ${n ? `<span class="item-count">${n}</span>` : ''}
         ${(i.counters || []).length ? `<span class="item-counter">${esc((i.counters.length > 1 ? t('th.counters') : t('th.counter')) + ' ' + i.counters.join(', '))}</span>` : ''}
+        ${i.code ? `<span class="item-counter mono">${esc(i.code)}</span>` : ''}
         <span class="item-name">${esc(i.name)}</span>
         ${price}
         ${stockTag(i.stock, i.stopped, i.stall_stock ?? i.stock, i.unsold || 0)}
@@ -173,7 +175,7 @@
   function renderItems() {
     if (mp.hold()) return;
     const q = el.search.value.trim().toLowerCase();
-    const list = ITEMS.filter(i => i.name.toLowerCase().includes(q));
+    const list = ITEMS.filter(i => i.name.toLowerCase().includes(q) || (i.code || '').toLowerCase().includes(q));   // code = barcode (only the pages of the Godown Admin send it)
     if (!BOOK || !COMBOS.length) {
       el.list.innerHTML = (MULTI ? byCat(list) : list.map(i => cardHtml(i, false)).join('')) || (ITEMS.length ? `<p class="empty">${esc(t('shop.none_found'))}</p>` : '');
       return;
@@ -265,8 +267,23 @@
 
   // Only the code of an order that is really PLACED is shown, until the next cart is started. (The code of the NEXT order used to stand here right after placing: a customer who took a photo
   // of the screen had the next customer's code, and that one was "already delivered" at his first scan.)
-  let shownCode = '';
-  function setCode(c) { shownCode = c; el.code.textContent = c || '······'; if (c) qr(el.qr, c, 96); else { el.qr.innerHTML = ''; delete el.qr.dataset.qrText; } }
+  let shownCode = '', preCode = '', preAsk = 0;
+  function setCode(c) { shownCode = c; el.code.closest('.sum-id').classList.toggle('is-pre', !!c && c === preCode); el.code.textContent = c || '······'; if (c) qr(el.qr, c, 96); else { el.qr.innerHTML = ''; delete el.qr.dataset.qrText; } }
+
+  // Stall with a Kitchen person (PAGE.pre): the code is shown BEFORE Place Order too. It is reserved for the cart on the screen and sent with it, so the order gets this very code. After Place Order it stays
+  // until the next customer's first item; only then a new one comes. An emptied cart gets a new code as well: never one code for two customers. Kept in the tab, so a refresh shows the same code.
+  const PRE = !!PAGE.pre, PK = 'oms_pre' + SK;
+  function setPre(c) { preCode = c; try { if (c) sessionStorage.setItem(PK, c); else sessionStorage.removeItem(PK); } catch (e) {} }
+  async function askPre() {
+    if (!PRE || placing || shownCode) return;
+    const n = ++preAsk;
+    try { const r = await get(API + '?action=new_code' + QS); if (n === preAsk && !placing && !shownCode) { setPre(r.code); setCode(r.code); } } catch (e) { /* asked again with the next stock check; without it the order gets its code when it is placed */ }
+  }
+  function nextCode() {
+    if (PRE && shownCode && shownCode === preCode && Object.keys(cart).length) return;   // still the same customer
+    if (shownCode) { setPre(''); setCode(''); }
+    askPre();
+  }
 
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
@@ -295,9 +312,9 @@
     try {
       const body = {payment, items: lines, combos, give: gv.build(), pack: Object.keys(pack).filter(k => cart[k]), ...(tb ? {table} : {})}, sig = JSON.stringify(body);
       if (!lastTry || lastTry.sig !== sig) setTry({sig, rid: newRid(), pay: payment, cart: cartKey()});   // saved before it is sent: a refresh while it is on the way is safe too
-      const r = await postSafe(API + '?action=place' + QS, {...body, rid: lastTry.rid});
+      const r = await postSafe(API + '?action=place' + QS, {...body, rid: lastTry.rid, ...(preCode ? {code: preCode} : {})});
       setTry(null); if (tb) tb.value = '';
-      lastOrder = r.order; setCode(lastOrder.code);   // the same code as on the printed coupon
+      preAsk++; setPre(''); lastOrder = r.order; setCode(lastOrder.code);   // the same code as on the printed coupon
       cart = {}; pack = {}; cc = {}; mp.clear(); gv.clear(); save();
       el.print.disabled = false;
       el.placed.hidden = false;
@@ -321,6 +338,7 @@
   el.print.addEventListener('click', () => { if (lastOrder && !el.print.disabled) { el.print.disabled = true; printReceipt(lastOrder); } });   // one print per order: the button goes OFF after the click, the next order switches it ON again
 
   render();
-  setTimeout(() => setInterval(() => { if (!placing && !lastTry && !document.hidden) refreshStock(); }, 8000), Math.random() * 8000);   // random start: all cashiers do not ask in the same second (the gap stays 8 s)
+  if (PRE) { try { setPre(sessionStorage.getItem(PK) || ''); } catch (e) {} if (preCode) setCode(preCode); else askPre(); }
+  setTimeout(() => setInterval(() => { if (!placing && !lastTry && !document.hidden) { refreshStock(); askPre(); } }, 8000), Math.random() * 8000);   // random start: all cashiers do not ask in the same second (the gap stays 8 s)
   document.addEventListener('visibilitychange', () => { if (!placing && !lastTry && !document.hidden) refreshStock(); });
 })();

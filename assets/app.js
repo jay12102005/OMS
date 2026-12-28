@@ -97,7 +97,7 @@ const OMS = (() => {
         <div class="rc-head"><h2>${esc(bk ? 'Satsang Sahitya Store' : window.APP_NAME)}</h2>${o.stall_name ? `<div class="rc-stall">${esc(o.stall_name)}</div>` : ''}</div>
         <div class="rc-meta">
           <div><span>${esc(t('th.date'))}</span><b>${esc(o.created_label)}</b></div>
-          <div><span>${esc(t('rec.user'))}</span><b>${esc(o.username || o.customer)}</b></div>
+          <div><span>${esc(o.role || t('rec.user'))}</span><b>${esc(o.username || o.customer)}</b></div>
           <div><span>${esc(t('th.payment'))}</span><b>${esc(o.unpaid ? t('js.dn_unpaid') : t('pay.' + o.payment))}</b></div>
           ${o.table ? `<div class="rc-tb"><span>${esc(t('js.kt_table'))}</span><b>${esc(o.table)}</b></div>` : ''}
           <div><span>${esc(t('rec.order_id'))}</span><b class="mono">${esc(o.code)}</b></div>

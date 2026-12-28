@@ -64,7 +64,7 @@ render_header(t('nav.place_order'), 'order');
         <div class="sum-id-text">
           <span class="muted small"><?= e(t('sum.order_id')) ?></span>
           <div id="orderCode" class="order-code mono">······</div>
-          <span class="muted small"><?= e(t('sum.scan')) ?></span>
+          <span class="muted small qr-have"><?= e(t('sum.scan')) ?></span><span class="muted small qr-wait"><?= e(t('sum.qr_wait')) ?></span><span class="muted small qr-pre"><?= e(t('sum.qr_pre')) ?></span>
         </div>
         <div id="qrBox" class="qr-box"></div>
       </div>
@@ -80,4 +80,4 @@ render_header(t('nav.place_order'), 'order');
     </section>
   </aside>
 </div>
-<?php render_footer(['user.js'], ['items' => $items, 'api' => url('user/api.php'), 'low' => LOW_STOCK, 'book' => $bookSale, 'gives' => $catBlocked ? [] : give_items($pdo, (int)$me['stall_id'], $myCats), 'catn' => count($myCats) > 1 ? array_combine($myCats, array_map(fn($c) => cat_icon($c) . ' ' . cat_name($c), $myCats)) : (object)[], 'combos' => $combos, 'left' => combo_left_mode(), 'coupons' => $bookSale ? array_map(fn($id, $n) => ['id' => $id, 'name' => $n], array_keys(free_coupons(true)), free_coupons(true)) : []]); ?>
+<?php render_footer(['user.js'], ['pre' => kt_on((int)$me['stall_id']), 'items' => $items, 'api' => url('user/api.php'), 'low' => LOW_STOCK, 'book' => $bookSale, 'gives' => $catBlocked ? [] : give_items($pdo, (int)$me['stall_id'], $myCats), 'catn' => count($myCats) > 1 ? array_combine($myCats, array_map(fn($c) => cat_icon($c) . ' ' . cat_name($c), $myCats)) : (object)[], 'combos' => $combos, 'left' => combo_left_mode(), 'coupons' => $bookSale ? array_map(fn($id, $n) => ['id' => $id, 'name' => $n], array_keys(free_coupons(true)), free_coupons(true)) : []]); ?>

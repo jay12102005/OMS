@@ -4,13 +4,13 @@
 
 /** page permission => label key. 'ev_manage' = create / rename / activate events (main panel), the others = pages of the super admin menu */
 const MAIN_PERMS = [
-    'ev_manage' => 'mp.ev_manage', 'dash' => 'nav.dashboard', 'recipe' => 'nav.recipe', 'stalls' => 'nav.stalls', 'items' => 'nav.items', 'stockitems' => 'nav.stock_items', 'dmg' => 'dmg.menu', 'dcr' => 'dcr.menu', 'bhet' => 'bhet.admin_menu', 'users' => 'nav.users',
+    'ev_manage' => 'mp.ev_manage', 'dash' => 'nav.dashboard', 'recipe' => 'nav.recipe', 'stalls' => 'nav.stalls', 'items' => 'nav.items', 'stockitems' => 'nav.stock_items', 'dmg' => 'dmg.menu', 'dcr' => 'dcr.menu', 'bhet' => 'gs.records', 'users' => 'nav.users',
     'orders' => 'nav.stall_report', 'cashrep' => 'nav.cash_report', 'tally' => 'nav.tally', 'fundrep' => 'nav.fund_report', 'predrep' => 'prd.menu', 'plrep' => 'pl.menu', 'gdrrep' => 'gdr.menu', 'stockan' => 'msr.menu_sa', 'settings' => 'nav.settings',
     'stock' => 'mp.stock', 'usercash' => 'mp.usercash', 'stallusers' => 'mp.stallusers',
 ];
 /** script (relative to the project folder) => permission */
 const MAIN_PAGE_PERM = [
-    'super/index.php' => 'dash', 'super/recipe.php' => 'recipe', 'super/stalls.php' => 'stalls', 'stall/items.php' => 'items', 'super/stock_items.php' => 'stockitems', 'super/damage.php' => 'dmg', 'super/direct_approvals.php' => 'dcr', 'super/bhet.php' => 'bhet', 'super/gbhet.php' => 'bhet', 'super/users.php' => 'users',
+    'super/index.php' => 'dash', 'super/recipe.php' => 'recipe', 'super/stalls.php' => 'stalls', 'stall/items.php' => 'items', 'super/stock_items.php' => 'stockitems', 'super/damage.php' => 'dmg', 'super/direct_approvals.php' => 'dcr', 'super/bhet.php' => 'bhet', 'super/gbhet.php' => 'bhet', 'super/pos_records.php' => 'bhet', 'super/use_records.php' => 'bhet', 'super/material_records.php' => 'bhet', 'super/users.php' => 'users',
     'stall/orders.php' => 'orders', 'stall/export.php' => 'orders', 'stall/matrix_export.php' => 'orders', 'cash/report.php' => 'cashrep', 'super/tally.php' => 'tally', 'super/fund_report.php' => 'fundrep', 'super/prediction_report.php' => 'predrep', 'super/pl_report.php' => 'plrep', 'super/pl_export.php' => 'plrep',
     'super/settings.php' => 'settings', 'super/settings_password.php' => 'settings', 'super/settings_cats.php' => 'settings', 'super/settings_menu.php' => 'settings',
     'super/settings_multi.php' => 'settings', 'super/settings_gdr.php' => 'settings', 'super/settings_other.php' => 'settings', 'super/settings_country.php' => 'settings', 'super/sale_price.php' => 'settings', 'super/gdr_report.php' => 'gdrrep', 'super/stock_analysis.php' => 'stockan', 'super/settings_coupon.php' => 'settings', 'super/settings_cash.php' => 'settings',

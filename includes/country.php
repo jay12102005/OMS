@@ -66,7 +66,7 @@ const CUR_STALL_PAGES = ['super/index.php', 'super/tally.php', 'super/bhet.php',
 function cur_stalls(): ?array {
     $u = current_user(); $p = main_script_rel();
     if (bk_capturing()) return array_keys(ctry_stalls());
-    if (!$u || $p === 'stall/funds.php') return null;
+    if (!$u || $p === 'stall/funds.php' || ($p === 'super/damage.php' && ($_GET['tab'] ?? '') === 'raw')) return null;   // raw material: always the home currency
     if (in_array($u['role'], ['stall_admin', 'user', 'seller', 'waiter'], true)) return [(int)($u['stall_id'] ?? 0)];
     if ($p === 'stall/items.php') return null;
     foreach (CUR_STALL_PAGES as $x) if (strpos($p, $x) === 0) {

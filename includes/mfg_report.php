@@ -6,15 +6,15 @@ require_once __DIR__ . '/report_ir.php';
 
 /** rows of the period: open + in - out = close; 'lots' = the closing stock as [quantity, price or null], oldest purchase first; 'val' = null when nothing has a price */
 function msr_rows(PDO $pdo, string $from, string $to): array {
-    $a = day_window($from)[0]; $b = day_window($to)[1]; $cr = mfg_cost_ready();
+    $a = day_window($from)[0]; $b = day_window($to)[1]; $cr = mfg_cost_ready(); $en = schema_has("SHOW COLUMNS FROM mfg_stock_log LIKE 'entry_id'");
     $q = $pdo->prepare('SELECT * FROM bom_items WHERE event_id = ? ORDER BY ' . code_order_sql('')); $q->execute([ev()]); $out = [];
-    foreach ($q->fetchAll() as $r) $out[(int)$r['id']] = ['name' => $r['name'], 'code' => $r['barcode'], 'unit' => bom_unit(bom_final_unit($r)), 'cost' => mfg_unit_cost($r), 'on' => (int)$r['is_active'] === 1, 'open' => 0.0, 'in' => 0.0, 'out' => 0.0, 'lots' => []];
-    $q = $pdo->prepare('SELECT bom_item_id, qty, dispatch_id, created_at' . ($cr ? ', cost_price' : ', NULL AS cost_price') . ' FROM mfg_stock_log WHERE event_id = ? AND created_at < ? ORDER BY id'); $q->execute([ev(), $b]);
+    foreach ($q->fetchAll() as $r) $out[(int)$r['id']] = ['name' => $r['name'], 'code' => $r['barcode'], 'unit' => bom_unit(bom_final_unit($r)), 'ukey' => bom_final_unit($r), 'conv' => (string)($r['alt_unit'] ?? '') !== '' ? '1 ' . bom_unit((string)$r['unit']) . ' = ' . bom_num($r['alt_factor']) . ' ' . bom_unit((string)$r['alt_unit']) : '', 'cost' => mfg_unit_cost($r), 'on' => (int)$r['is_active'] === 1, 'open' => 0.0, 'in' => 0.0, 'out' => 0.0, 'lots' => []];
+    $q = $pdo->prepare('SELECT bom_item_id, qty, ' . ($en ? 'COALESCE(dispatch_id, entry_id) AS dispatch_id' : 'dispatch_id') . ', created_at' . ($cr ? ', cost_price' : ', NULL AS cost_price') . ' FROM mfg_stock_log WHERE event_id = ? AND created_at < ? ORDER BY id'); $q->execute([ev(), $b]);
     while ($l = $q->fetch()) {
         $i = (int)$l['bom_item_id']; if (!isset($out[$i])) continue; $r = &$out[$i]; $n = (float)$l['qty']; $r['on'] = true;
         if ($l['created_at'] < $a) $r['open'] += $n; elseif ($l['dispatch_id'] !== null) $r['out'] -= $n; else $r['in'] += $n;
         if ($n > 0) $r['lots'][] = [$n, $l['cost_price'] === null ? $r['cost'] : (float)$l['cost_price']];
-        else for ($n = -$n; $n > 0.0004 && $r['lots'];) {   // a dispatch takes the OLDEST purchase first; a typed minus corrects a mistake, so it takes back the NEWEST entry
+        else for ($n = -$n; $n > 0.0004 && $r['lots'];) {   // a dispatch (also Material use / Damage return) takes the OLDEST purchase first; a typed minus corrects a mistake, so it takes back the NEWEST entry
             $k = $l['dispatch_id'] !== null ? array_key_first($r['lots']) : array_key_last($r['lots']); $t = min($n, $r['lots'][$k][0]);
             $r['lots'][$k][0] = round($r['lots'][$k][0] - $t, 3); $n = round($n - $t, 3); if ($r['lots'][$k][0] < 0.0005) unset($r['lots'][$k]);
         }

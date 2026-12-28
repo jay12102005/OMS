@@ -12,6 +12,25 @@ function ir_cell($c): string { return is_float($c) ? number_format($c, 2) : (str
 
 function ir_period(string $from, string $to): string { return fmt_date(strtotime($from)) . ($from === $to ? '' : ' - ' . fmt_date(strtotime($to))); }
 
+/** period of a stock report from the address: a single date (?date=) replaces From / To; nothing = today. Returns [from, to, single date or ''] */
+function ir_pick(): array {
+    $v = function (string $k): string { $d = $_GET[$k] ?? ''; return is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && date('Y-m-d', (int)strtotime($d)) === $d ? $d : ''; };
+    if (($one = $v('date')) !== '') return [$one, $one, $one];
+    $today = business_date(); $from = $v('from') ?: ($v('to') ?: $today); $to = $v('to') ?: max($today, $from);
+    return [$from, max($from, $to), $from === $to ? $from : ''];
+}
+/** its filter card: Single date, or From + To (typing in one empties the other). $more = further fields */
+function ir_filter(string $self, string $from, string $to, string $one, string $more = ''): void { ?>
+<form method="get" class="card filters" id="irF">
+  <label class="field"><span><?= e(t('rep.f_date')) ?></span><input type="date" name="date" value="<?= e($one) ?>"></label>
+  <label class="field"><span><?= e(t('rep.from')) ?></span><input type="date" name="from" value="<?= e($one === '' ? $from : '') ?>"></label>
+  <label class="field"><span><?= e(t('rep.to')) ?></span><input type="date" name="to" value="<?= e($one === '' ? $to : '') ?>"></label>
+  <?= $more ?>
+  <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.apply')) ?></button><a class="btn btn-ghost" href="<?= e($self) ?>"><?= e(t('common.reset')) ?></a></div>
+</form>
+<script>document.getElementById('irF').addEventListener('input',function(e){var f=this.elements,n=e.target.name;if(!e.target.value)return;if(n==='date')f.from.value=f.to.value='';else if(n==='from'||n==='to')f.date.value='';});</script>
+<?php }
+
 /** Cash tally of [from, to] (every category) */
 function ir_tally_tables(PDO $pdo, string $from, string $to, string $cat = ''): array {
     $d = tally_data($pdo, $from, $to, $cat); $T = [];

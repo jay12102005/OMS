@@ -4,6 +4,7 @@
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/layout.php';
 require_once __DIR__ . '/../includes/doc_export.php';
+require_once __DIR__ . '/../includes/raw_entry.php';
 $me = require_login(['super_admin']);
 $pdo = db();
 $ready = dmg_ready();
@@ -34,40 +35,46 @@ if ($ready && $_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('super/damage.php' . (($_GET['tab'] ?? '') === 'done' ? '?tab=done' : ''));
 }
 
-$tab = ($_GET['tab'] ?? '') === 'done' ? 'done' : 'pending';
-$rows = []; $lines = []; $day = day_pick();
-if ($ready) {
-    $par = [ev()]; $dw = $tab === 'pending' ? '' : day_sql('COALESCE(d.decided_at, d.created_at)', $day, $par);   // pending requests are always all shown
+$raw = mfg_stock_ready() && ($_GET['tab'] ?? '') === 'raw';   // tab Raw material: the Damage return entries of the Raw Material Godown Admin, nothing to approve
+$tab = $raw ? 'raw' : (($_GET['tab'] ?? '') === 'done' ? 'done' : 'pending');
+$rows = []; $lines = []; $day = range_pick($tab === 'pending'); $more = false;   // Waiting: every open request until dates are picked
+if ($raw) raw_export($pdo, 'damage', $day, t('dmg.menu') . ' - ' . t('raw.tab'), 'raw-material-damage');
+if ($ready && !$raw) {
+    $par = [ev()]; $dw = day_sql($tab === 'pending' ? 'd.created_at' : 'COALESCE(d.decided_at, d.created_at)', $day, $par); $max = doc_requested() !== '' ? 20000 : 300;
     $q = $pdo->prepare('SELECT d.*, s.name AS stall_name, u.name AS by_name, v.name AS dec_name FROM damage_returns d JOIN stalls s ON s.id = d.stall_id JOIN users u ON u.id = d.created_by LEFT JOIN users v ON v.id = d.decided_by
-                        WHERE s.event_id = ? AND d.status ' . ($tab === 'pending' ? "= 'pending'" : "<> 'pending'") . $dw . ' ORDER BY d.id DESC LIMIT 100');
-    $q->execute($par); $rows = $q->fetchAll();
+                        WHERE s.event_id = ? AND d.status ' . ($tab === 'pending' ? "= 'pending'" : "<> 'pending'") . $dw . ' ORDER BY d.id DESC LIMIT ' . ($max + 1));
+    $q->execute($par); $rows = $q->fetchAll(); if (count($rows) > $max) { $more = true; array_pop($rows); }
     if ($rows) {
         $lines = dmg_lines($pdo, array_column($rows, 'id'));
     }
 }
-$pc = dmg_pending_count();
-if ($ready && ($f = doc_requested()) !== '') {   // Word / PDF of the requests of the open tab
+$pc = dmg_pending_count(); $none = $day[0] !== 'all' ? t('gs.none') : t('dmg.none_pending');
+if ($ready && !$raw && ($f = doc_requested()) !== '') {   // Word / PDF of the requests of the open tab
     $blocks = [];
     foreach ($rows as $o) $blocks[] = ['title' => '#' . seq_no('damage_returns', (int)$o['id']) . ' - ' . $o['stall_name'] . ' - ' . $o['by_name'] . ' - ' . fmt_dt(strtotime($o['created_at'])) . ' - ' . t('dmg.status_' . $o['status'])
         . ($o['status'] !== 'pending' && $o['decided_at'] ? ' (' . t('dmg.decided_' . $o['status'], ['name' => $o['dec_name'] ?? '', 'at' => fmt_dt(strtotime($o['decided_at']))]) . ')' : ''),
         'head' => [t('th.item'), t('th.qty'), t('th.price'), t('th.amount')], 'align' => ['L', 'R', 'R', 'R'],
         'rows' => array_merge(array_map(fn($l) => [$l['item_name'], (int)$l['qty'], (float)$l['unit'], (float)$l['total']], $lines[$o['id']] ?? []),
             [['c' => [t('common.total'), array_sum(array_map(fn($l) => (int)$l['qty'], $lines[$o['id']] ?? [])), '', (float)array_sum(array_column($lines[$o['id']] ?? [], 'total'))], 'b' => true]])];
-    if (!$rows) $blocks[] = ['k' => 'text', 'text' => $tab === 'pending' ? t('dmg.none_pending') : t('dmg.none_done')];
-    doc_send($f, t('dmg.menu'), $tab === 'pending' ? t('dmg.tab_pending') : t('dmg.tab_done'), $blocks, 'damage-' . $tab . '-' . ($day[0] === 'all' ? 'all-dates' : $day[0]));
+    if (!$rows) $blocks[] = ['k' => 'text', 'text' => $none];
+    doc_send($f, t('dmg.menu'), t($tab === 'pending' ? 'dmg.tab_pending' : 'dmg.tab_done') . ($day[0] === 'all' ? '' : ' | ' . range_text($day)), $blocks, 'damage-' . $tab . '-' . ($day[0] === 'all' ? 'all-dates' : $day[0]));
 }
 render_header(t('dmg.menu'), 'dmg');
 ?>
-<div class="page-head"><h1 class="page-title">💥 <?= e(t('dmg.menu')) ?></h1><?= $ready ? doc_bar('super/damage.php') : '' ?></div>
-<?= day_bar($day) ?>
+<div class="page-head"><h1 class="page-title">💥 <?= e(t('dmg.menu')) ?></h1><?= ($raw ? raw_ready() : $ready) ? doc_bar('super/damage.php') : '' ?></div>
+<?= range_bar($day) ?>
 <?php if (!$ready): ?><p class="alert alert-error"><?= e(t('dmg.sql_needed')) ?></p><?php else: ?>
+<?php $dq = $tab !== 'pending' && array_intersect_key($_GET, ['date' => 1, 'from' => 1, 'to' => 1]) ? '&from=' . $day[3] . '&to=' . $day[4] : '';   // Done <-> Raw material keep the dates ?>
 <div class="toolbar"><div class="pills">
   <a class="pill <?= $tab === 'pending' ? 'active' : '' ?>" href="<?= e(url('super/damage.php')) ?>"><?= e(t('dmg.tab_pending')) ?><?= $pc > 0 ? ' (' . $pc . ')' : '' ?></a>
-  <a class="pill <?= $tab === 'done' ? 'active' : '' ?>" href="<?= e(url('super/damage.php?tab=done')) ?>"><?= e(t('dmg.tab_done')) ?></a>
+  <a class="pill <?= $tab === 'done' ? 'active' : '' ?>" href="<?= e(url('super/damage.php?tab=done' . $dq)) ?>"><?= e(t('dmg.tab_done')) ?></a>
+  <?php if (mfg_stock_ready()): ?><a class="pill <?= $raw ? 'active' : '' ?>" href="<?= e(url('super/damage.php?tab=raw' . $dq)) ?>"><?= e(t('raw.tab')) ?></a><?php endif; ?>
 </div></div>
+<?php if ($raw) { raw_admin_list($pdo, 'damage', $day); render_footer(); return; } ?>
 <p class="muted small"><?= e(t('dmg.admin_note')) ?></p>
+<?php if ($more): ?><p class="alert alert-info"><?= e(t('gs.newest', ['n' => $max])) ?></p><?php endif; ?>
 <section class="card tblkeep">
-  <?php if (!$rows): ?><p class="empty"><?= e($tab === 'pending' ? t('dmg.none_pending') : t('dmg.none_done')) ?></p><?php endif; ?>
+  <?php if (!$rows): ?><p class="empty"><?= e($none) ?></p><?php endif; ?>
   <?php foreach ($rows as $o): $bc = $o['status'] === 'approved' ? 'b-green' : ($o['status'] === 'rejected' ? 'b-red' : 'b-amber'); ?>
   <details class="ocard" <?= $o['status'] === 'pending' ? 'open' : '' ?>>
     <summary>

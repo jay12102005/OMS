@@ -4,9 +4,7 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/layout.php';
 require_once __DIR__ . '/../includes/report_ir.php';
 require_login(['stock']);
-$pdo = db(); $ok = wh_log_ready(); $today = business_date(); $title = t('gsr.title');
-$vd = fn($d): bool => is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && date('Y-m-d', (int)strtotime($d)) === $d;
-$from = $vd($_GET['from'] ?? '') ? $_GET['from'] : $today; $to = $vd($_GET['to'] ?? '') ? $_GET['to'] : max($today, $from); if ($to < $from) $to = $from;
+$pdo = db(); $ok = wh_log_ready(); [$from, $to, $one] = ir_pick(); $title = t('gsr.title');
 $rows = $ok ? wh_report($pdo, $from, $to) : []; $start = $ok ? wh_log_from($pdo) : null; $cols = ['open', 'in', 'out', 'close']; $sum = []; foreach ($cols as $k) $sum[$k] = array_sum(array_column($rows, $k));
 $ex = (string)($_GET['export'] ?? '');
 if ($ok && ($ex === 'xlsx' || $ex === 'pdf')) {
@@ -21,11 +19,7 @@ $qs = http_build_query(['from' => $from, 'to' => $to]); $self = url('stock/repor
 <div class="page-head"><h1 class="page-title"><?= e($title) ?> <span class="muted small">· <?= e(ir_period($from, $to)) ?></span></h1>
   <?= $ok ? export_bar([['Excel', $self . '?' . $qs . '&export=xlsx'], ['PDF', $self . '?' . $qs . '&export=pdf', true]]) : '' ?></div>
 <?php if (!$ok): ?><div class="alert alert-error"><?= e(t('gsr.err_sql')) ?></div><?php render_footer(); return; endif; ?>
-<form method="get" class="card filters">
-  <label class="field"><span><?= e(t('rep.from')) ?></span><input type="date" name="from" value="<?= e($from) ?>"></label>
-  <label class="field"><span><?= e(t('rep.to')) ?></span><input type="date" name="to" value="<?= e($to) ?>"></label>
-  <div class="field-actions"><button class="btn btn-primary"><?= e(t('common.apply')) ?></button><a class="btn btn-ghost" href="<?= e($self) ?>"><?= e(t('common.reset')) ?></a></div>
-</form>
+<?php ir_filter($self, $from, $to, $one); ?>
 <section class="card"><p class="muted small"><?= e(t('gsr.note')) ?></p>
   <?php if ($start !== null && $from <= $start): ?><p class="alert alert-info">ℹ️ <?= e(t('gsr.from', ['d' => date('d M Y', strtotime($start))])) ?></p><?php endif; ?>
   <?php if (!$rows): ?><p class="empty"><?= e(t('items.empty')) ?></p><?php else: $n = fn($v) => (int)$v === 0 ? '<span class="muted">0</span>' : number_format((int)$v); ?>

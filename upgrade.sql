@@ -1270,3 +1270,55 @@ CREATE TABLE IF NOT EXISTS godown_log (
   KEY idx_gl (event_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 INSERT INTO godown_log (event_id, kind) SELECT e.id, 'start' FROM events e WHERE NOT EXISTS (SELECT 1 FROM godown_log g WHERE g.event_id = e.id);
+
+-- 108. GODOWN ADMIN: POS and USE FOR GODOWN (kind = pos / use). Items sold or used from the godown stock; the Super Admin sees them in Records. payment is NULL for a use. Not part of the stall orders.
+CREATE TABLE IF NOT EXISTS godown_sales (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  event_id INT UNSIGNED NOT NULL,
+  kind VARCHAR(6) NOT NULL,
+  code VARCHAR(12) NOT NULL,
+  payment VARCHAR(10) NULL DEFAULT NULL,
+  total_qty INT UNSIGNED NOT NULL DEFAULT 0,
+  total_weight DECIMAL(12,2) NOT NULL DEFAULT 0,
+  total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+  created_by INT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_gs (event_id, code),
+  KEY idx_gs (event_id, kind, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS godown_sale_items (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  sale_id INT UNSIGNED NOT NULL,
+  item_id INT UNSIGNED NOT NULL,
+  item_name VARCHAR(150) NOT NULL,
+  price DECIMAL(10,2) NOT NULL DEFAULT 0,
+  list_price DECIMAL(10,2) NOT NULL DEFAULT 0,
+  discount_pct DECIMAL(5,2) NOT NULL DEFAULT 0,
+  pack_charge DECIMAL(10,2) NOT NULL DEFAULT 0,
+  weight DECIMAL(10,2) NOT NULL DEFAULT 0,
+  qty INT UNSIGNED NOT NULL,
+  KEY idx_gsi (sale_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- 109. RAW MATERIAL GODOWN ADMIN: MATERIAL USE and DAMAGE RETURN (kind = use / damage). An entry leaves the raw material stock at once, without approval. mfg_stock_log.entry_id = the entry that took the stock.
+CREATE TABLE IF NOT EXISTS raw_entries (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  event_id INT UNSIGNED NOT NULL,
+  kind VARCHAR(6) NOT NULL,
+  note VARCHAR(300) NULL DEFAULT NULL,
+  created_by INT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_re (event_id, kind, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE IF NOT EXISTS raw_entry_items (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  entry_id INT UNSIGNED NOT NULL,
+  bom_item_id INT UNSIGNED NOT NULL,
+  barcode VARCHAR(60) NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  unit VARCHAR(5) NOT NULL,
+  qty DECIMAL(14,3) NOT NULL,
+  cost_price DECIMAL(14,4) NULL DEFAULT NULL,
+  KEY idx_rei (entry_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+ALTER TABLE mfg_stock_log ADD COLUMN IF NOT EXISTS entry_id INT UNSIGNED NULL DEFAULT NULL;

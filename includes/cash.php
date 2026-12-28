@@ -38,6 +38,24 @@ function day_bar(array $pick): string {
         . (!$isAll ? '<a class="btn btn-sm" href="' . $link('all') . '">' . e(t('day.all')) . '</a>' : '<span class="badge b-blue">' . e(t('day.all')) . '</span>') . '</form>';
 }
 
+/** Date filter: a single date (?date=) or a range (?from= &to=), today when nothing is picked: [text for file names, start, end, from, to]; works with day_sql(). $free = nothing picked means no date limit (from / to are '' then) */
+function range_pick(bool $free = false): array {
+    $v = function (string $k): string { $d = $_GET[$k] ?? ''; return is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && date('Y-m-d', (int)strtotime($d)) === $d ? min($d, business_date()) : ''; };
+    $from = $v('from'); $to = $v('to'); if (($one = $v('date')) !== '') $from = $to = $one; if ($from === '' && $to === '' && $free) return ['all', '', '', '', ''];
+    $to = $to ?: business_date(); $from = $from ?: $to; if ($from > $to) [$from, $to] = [$to, $from];
+    return [$from === $to ? $from : $from . '_to_' . $to, day_window($from)[0], day_window($to)[1], $from, $to];
+}
+/** the filter bar of range_pick(): Date, or From + To (typing in one empties the other), Apply and Reset (the tab stays) */
+function range_bar(array $p): string {
+    $one = $p[3] === $p[4]; $in = fn($k, $v) => '<label>' . e(t($k === 'date' ? 'rep.f_date' : 'rep.' . $k)) . ' <input type="date" name="' . $k . '" value="' . e($v) . '" max="' . e(business_date()) . '"></label>'; $tab = is_string($_GET['tab'] ?? null) ? $_GET['tab'] : '';
+    $self = strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '?') . ($tab !== '' ? '?tab=' . rawurlencode($tab) : '');
+    return '<form method="get" class="day-bar">' . ($tab !== '' ? '<input type="hidden" name="tab" value="' . e($tab) . '">' : '') . $in('date', $one ? $p[3] : '') . $in('from', $one ? '' : $p[3]) . $in('to', $one ? '' : $p[4]) . '<button class="btn btn-sm btn-primary">' . e(t('common.apply')) . '</button>'
+        . (array_intersect_key($_GET, ['date' => 1, 'from' => 1, 'to' => 1]) ? '<a class="btn btn-sm" href="' . e($self) . '">' . e(t('common.reset')) . '</a>' : '') . '</form>'
+        . '<script>document.querySelector("form.day-bar").addEventListener("input",function(e){var f=this.elements,n=e.target.name;if(!e.target.value)return;if(n==="date")f.from.value=f.to.value="";else f.date.value="";});</script>';
+}
+/** the picked dates as text */
+function range_text(array $p): string { return $p[0] === 'all' ? '' : fmt_date(strtotime($p[3] ?? $p[0])) . (isset($p[4]) && $p[4] !== $p[3] ? ' - ' . fmt_date(strtotime($p[4])) : ''); }
+
 /** A clock time in words of the current language: "2 AM" / "સવારે 2" / "सुबह 2" (the texts add વાગ્યે / बजे themselves). */
 function clock_label(int $h, int $m = 0): string {
     $h12 = $h % 12 === 0 ? 12 : $h % 12; $hm = $m ? sprintf('%d:%02d', $h12, $m) : (string)$h12;
