@@ -88,14 +88,14 @@ try {
                 $pdo->beginTransaction();
                 if (suspect_on()) { $sq = $pdo->prepare('SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.id = ? AND ' . suspect_is_sql('o')); $sq->execute([$itemId]); if ($sq->fetchColumn()) throw new RuntimeException(t('susp.seller_blocked', ['t' => suspect_limit_label()])); }
                 // the item must be assigned to this seller (the order may come from any stall while Order interference is ON; from his own stall only when it is OFF)
-                $st = $pdo->prepare('SELECT oi.id, oi.order_id, oi.item_id, oi.item_name, oi.qty, oi.delivered_qty, oo.created_at, oo.stall_id' . (kt_ready() ? ', oo.kitchen' : '') . ' FROM (SELECT ? AS sid) p JOIN order_items oi ON oi.id = ? JOIN orders oo ON oo.id = oi.order_id
+                $st = $pdo->prepare('SELECT oi.id, oi.order_id, oi.item_id, oi.item_name, oi.qty, oi.delivered_qty, oo.created_at, oo.stall_id' . (kt_ready() ? ', oo.kitchen' : '') . (kti_ready() ? ', oi.kt_off' : '') . ' FROM (SELECT ? AS sid) p JOIN order_items oi ON oi.id = ? JOIN orders oo ON oo.id = oi.order_id
                                      WHERE ' . eff_seller_sql('oi.item_id', biz_day_sql('oo.created_at'), 'p.sid') . seller_stall_sql('oo.stall_id', 'p.sid') . ' FOR UPDATE');
                 $st->execute([$me['id'], $itemId]);
                 $row = $st->fetch();
                 if (!$row) throw new RuntimeException(t('api.item_nf'));
                 $pending = (int)$row['qty'] - (int)$row['delivered_qty'];
                 if ($pending < 1) throw new RuntimeException(t('api.already'));
-                if (kt_state($row) === 'prep') throw new RuntimeException(t('api.kt_prep'));   // the kitchen has not pressed "Order is ready" yet
+                if (empty($row['kt_off']) && kt_state($row) === 'prep') throw new RuntimeException(t('api.kt_prep'));   // the kitchen has not pressed "Order is ready" yet
                 if ($qty > $pending) throw new RuntimeException(t('api.only_pending', ['n' => $pending]));
 
                 // a coupon of an older day holds no stock: it may only take what today's coupons do not need

@@ -21,6 +21,18 @@ function tech_stall_ids(int $userId): array {
     $q = db()->prepare('SELECT t.stall_id FROM tech_stalls t JOIN stalls s ON s.id = t.stall_id WHERE t.user_id = ? AND s.is_active = 1'); $q->execute([$userId]);
     return array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN));
 }
+/** does this technical person look after this stall and no other one? */
+function tech_only_of(int $userId, int $stallId): bool { $q = db()->prepare('SELECT stall_id FROM tech_stalls WHERE user_id = ?'); $q->execute([$userId]); return array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN)) === [$stallId]; }
+/** Alarm switch of a stall (Settings page of the stall admin, event_settings alarm_off_<stall id> = 1): OFF = no siren and no alarm notification for the technical persons. The chat works as always. */
+function alarm_off_ids(array $stallIds): array {
+    if (!$stallIds || !app_settings_ready()) return [];
+    $q = db()->query("SELECT k FROM event_settings WHERE v = '1' AND k IN ('alarm_off_" . implode("','alarm_off_", array_map('intval', $stallIds)) . "')"); return array_map(fn($k) => (int)substr((string)$k, 10), $q->fetchAll(PDO::FETCH_COLUMN));
+}
+function alarm_on(int $stallId): bool { return !alarm_off_ids([$stallId]); }
+function alarm_set(int $stallId, bool $on): void {
+    setting_set('alarm_off_' . $stallId, $on ? '0' : '1');
+    if (!$on) db()->prepare('INSERT IGNORE INTO chat_alarm_acks (alarm_id, user_id) SELECT a.id, t.user_id FROM chat_alarms a JOIN tech_stalls t ON t.stall_id = a.stall_id WHERE a.stall_id = ? AND a.created_at > (NOW() - INTERVAL 31 MINUTE)')->execute([$stallId]);   // a siren that rings now stops, and does not start again when the switch is turned ON
+}
 function tech_set_stalls(PDO $pdo, int $userId, array $ids): int {
     require_once __DIR__ . '/audit.php';
     $allowed = audit_stall_choices(); $keep = [];
@@ -140,6 +152,7 @@ function chat_last(array $stallIds): array {
 }
 /** alarms (last 30 minutes) of the stalls of a technical person that he has not stopped yet */
 function chat_open_alarms(int $techId, array $stallIds): array {
+    $stallIds = array_diff(array_map('intval', $stallIds), alarm_off_ids($stallIds));   // the stalls whose alarm is ON
     if (!$stallIds) return [];
     $in = implode(',', array_map('intval', $stallIds));
     $q = db()->prepare("SELECT a.id, a.stall_id, a.username, a.role, a.created_at, s.name AS stall_name FROM chat_alarms a JOIN stalls s ON s.id = a.stall_id LEFT JOIN chat_alarm_acks k ON k.alarm_id = a.id AND k.user_id = ? WHERE a.stall_id IN ($in) AND a.created_at > (NOW() - INTERVAL 30 MINUTE) AND k.alarm_id IS NULL ORDER BY a.id");
@@ -170,7 +183,7 @@ function chat_footer_html(array $u, ?string $page = null): string {
     $keys = ['title', 'tab', 'emergency', 'emg_confirm', 'sent', 'no_tech', 'placeholder', 'send', 'close', 'pick', 'no_stalls', 'alarm_title', 'stop', 'tap_hint', 'err', 'online', 'search', 'you', 'no_msgs', 'back', 'grp', 'sup', 'dm_h', 'dm_note'];
     $tr = []; foreach ($keys as $k) $tr[$k] = t('tc.' . $k, $k === 'sent' ? ['n' => '{n}'] : []);
     $cfg = ['api' => url('chat_api.php'), 'login' => url('login.php'), 'mode' => $mode, 'tech' => $u['role'] === 'tech', 't' => $tr];
-    if ($mode === 'widget') { $cfg['stall'] = (int)array_key_first($stalls); $cfg['stallName'] = (string)reset($stalls); if ($u['role'] === 'stall_admin' && chat_dm_ready()) $cfg['dm'] = (int)$u['id']; }
+    if ($mode === 'widget') { $cfg['stall'] = (int)array_key_first($stalls); $cfg['stallName'] = (string)reset($stalls); $cfg['alarm'] = alarm_on($cfg['stall']); if ($u['role'] === 'stall_admin' && chat_dm_ready()) $cfg['dm'] = (int)$u['id']; }
     if ($mode === 'page') { require_once __DIR__ . '/audit.php'; $all = audit_stall_choices(); $cfg['stalls'] = []; foreach ($stalls as $id => $n) $cfg['stalls'][] = ['id' => $id, 'name' => $n, 'sec' => $all[$id]['sec'] ?? 'food']; $cfg['admins'] = []; if ($u['role'] === 'super_admin') foreach (chat_dm_admins($stalls) as $id => $a) $cfg['admins'][] = ['id' => $id, 'name' => $a['name'], 'stall_name' => $a['stall_name'], 'sec' => $all[$a['stall']]['sec'] ?? 'food']; }
     return '<script>window.CHAT = ' . json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) . ';</script><script src="' . e(url('assets/chat.js')) . '?v=' . (int)@filemtime(__DIR__ . '/../assets/chat.js') . '"></script>';
 }

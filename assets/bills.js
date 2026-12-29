@@ -3,7 +3,7 @@
   const {t, esc, money, toast, get, postSafe, printReceipt} = OMS, $ = id => document.getElementById(id), list = $('blList');
   let bills = [], last = '', known = null, busy = false, no = 0; const pay = {};
   const pre = b => ({dine: 1, unpaid: 1, stall_name: PAGE.stall, created_label: b.label, username: PAGE.user, table: b.table, code: 'B' + b.id, total_qty: b.qty, total_amount: b.total, items: b.items.map(i => ({...i, pack: 0, disc: 0, counters: []}))});
-  const card = b => `<section class="card kt-card" data-id="${b.id}"><div class="kt-head"><div><span class="kt-table">${esc(t('js.kt_table'))} <b>${esc(b.table)}</b></span><div class="muted small">${esc(b.at)} · ${esc(b.by)}</div></div><div class="bl-tot">${money(b.total)}</div></div>
+  const card = b => `<section class="card kt-card" data-id="${b.id}"><div class="kt-head"><div><span class="kt-table">${esc(t('js.kt_table'))} <b>${esc(b.table)}</b></span><div class="muted small">B${b.id} · ${esc(b.at)} · ${esc(b.by)}</div></div><div class="bl-tot">${money(b.total)}</div></div>
     <ul class="kt-items bl-items">${b.items.map(i => `<li><b>${i.qty} ×</b><span>${esc(i.name)}</span><span class="num">${money(i.qty * i.price)}</span></li>`).join('')}</ul>
     <div class="pay">${PAGE.pays.map(p => `<label class="pay-opt"><input type="radio" name="pay${b.id}" value="${p}" ${(pay[b.id] || PAGE.pays[0]) === p ? 'checked' : ''}><span>${esc(t('pay.' + p))}</span></label>`).join('')}</div>
     <div class="kt-act"><button type="button" class="btn btn-outline" data-print>${esc(t('js.dn_print'))}</button><button type="button" class="btn btn-success btn-lg" data-pay>✔ ${esc(t('js.dn_paid_btn'))}</button></div></section>`;

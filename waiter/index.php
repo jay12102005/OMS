@@ -11,9 +11,11 @@ render_header(t('dn.tables'), 'wtables');
   <?php if ($on): ?><span class="live"><i></i> <?= e(t('sales.live')) ?> · <span id="wtUpd">—</span></span><?php endif; ?></div>
 <?php if (!$on): ?><p class="empty card"><?= e(t('dn.off')) ?></p><?php render_footer(); exit; endif; ?>
 <div id="wtTables" class="wt-grid"><p class="empty card"><?= e(t('js.loading')) ?></p></div>
+<div id="wtPay" class="wt-pays" hidden></div>
 <div id="wtOrder" hidden>
   <button type="button" class="btn btn-outline btn-sm" id="wtBack">← <?= e(t('dn.tables')) ?></button>
   <section class="card" id="wtBill"></section>
+  <div id="wtPayT" class="wt-pays" hidden></div>
   <div id="wtMenuBox"><div class="page-head"><h2><?= e(t('shop.title')) ?></h2><input type="search" id="wtSearch" class="search" placeholder="<?= e(t('shop.search_ph')) ?>" autocomplete="off"></div><div id="wtMenu"></div></div>
   <div id="wtBar" class="wt-bar" hidden></div>
 </div>

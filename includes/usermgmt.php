@@ -11,7 +11,7 @@ function sadd_ok(int $uid): bool { return sadd_on() && in_array($uid, sadd_ids()
 function ucat_can_edit(): bool { return (current_user()['role'] ?? '') === 'super_admin'; }
 function creatable_roles(array $me): array {
     require_once __DIR__ . '/audit.php'; require_once __DIR__ . '/chat.php';
-    if ($me['role'] !== 'super_admin') return array_merge(['user', 'seller'], kt_on((int)($me['stall_id'] ?? 0)) ? ['kitchen'] : [], dn_on((int)($me['stall_id'] ?? 0)) ? ['waiter'] : []);
+    if ($me['role'] !== 'super_admin') return array_merge(['user', 'seller'], kt_on((int)($me['stall_id'] ?? 0)) ? ['kitchen'] : [], dn_on((int)($me['stall_id'] ?? 0)) ? ['waiter'] : [], chat_ready() ? ['tech'] : []);
     require_once __DIR__ . '/fund.php'; require_once __DIR__ . '/mfg.php';
     return array_merge(['stall_admin', 'user', 'seller'], kt_ready() && !is_book() ? ['kitchen'] : [], dn_ready() && !is_book() ? ['waiter'] : [], cash_role_on() ? ['cash'] : [], ['stock'], fund_ready() ? ['fund'] : [], (function_exists('audit_ready') && audit_ready()) ? ['auditor'] : [], chat_ready() ? ['tech'] : [], mfg_ready() ? array_merge(['maker', 'mgodown'], mfg_pack_ready() ? ['packer'] : []) : [], ['super_admin']);
 }
@@ -91,7 +91,7 @@ function create_user(PDO $pdo, array $me, array $in, ?string &$newPw = null, ?ar
         $evId = ev_base(); require_once __DIR__ . '/chat.php'; $allowed = audit_stall_choices();
         foreach (array_unique(array_map('intval', (array)($in['tech_stalls'] ?? []))) as $x) if (isset($allowed[$x])) $techIds[] = $x;
         if (!$techIds) return t('tc.err_stalls');
-    }
+    } elseif ($role === 'tech') { $evId = ev_base(); $techIds = [(int)$me['stall_id']]; if (!isset(audit_stall_choices()[$techIds[0]])) return t('users.err_stall'); }   // made by a stall admin: only for his own stall
     if ($edit && !in_array($role, $same, true)) $evId = (int)$edit['event_id'];   // staff / auditor stay in their own event
     $st = $pdo->prepare('SELECT 1 FROM users WHERE event_id = ? AND username = ? AND id <> ?'); $st->execute([$evId, $username, $editId]);
     if ($st->fetchColumn()) return t('users.err_exists');
@@ -149,6 +149,7 @@ function managed_user(PDO $pdo, array $me, int $id): ?array {
     $st = $pdo->prepare("SELECT * FROM users WHERE id = ? AND (event_id = ? OR (role IN ('cash','auditor','fund','stock','tech') AND event_id = ?))"); $st->execute([$id, ev(), ev_base()]);   // a cash user of the main event is managed from the Book section too
     $u = $st->fetch();
     if (!$u) return null;
+    if ($me['role'] === 'stall_admin' && $u['role'] === 'tech') return tech_only_of((int)$u['id'], (int)$me['stall_id']) ? $u : null;   // one who also looks after other stalls belongs to the Super Admin
     if ($me['role'] === 'stall_admin' && (!in_array($u['role'], ['user', 'seller', 'kitchen', 'waiter'], true) || (int)$u['stall_id'] !== (int)$me['stall_id'])) return null;
     if ($me['role'] === 'stall_admin' && !in_array($u['role'], ['kitchen', 'waiter'], true) && !cat_in_scope((string)($u['category'] ?? ''))) return null;   // a user of a category he does not manage
     return $u;
@@ -378,7 +379,7 @@ function render_users_table(array $users, array $me, bool $showStall): void { ?>
             <button class="btn btn-ghost btn-sm ua-del" title="<?= e(t('users.delete')) ?>" aria-label="<?= e(t('users.delete')) ?>">🗑</button></form>
           <?php endif; ?></div>
           <?php endif; ?>
-          <?php if ((int)$u['id'] !== (int)$me['id']): ?>
+          <?php if ((int)$u['id'] !== (int)$me['id'] && ($showStall || $u['role'] !== 'tech' || tech_only_of((int)$u['id'], (int)($me['stall_id'] ?? 0)))): ?>
           <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$u['id'] ?>">
             <button class="btn btn-ghost btn-sm"><?= e($u['is_active'] ? t('users.disable') : t('users.enable')) ?></button></form>
           <?php endif; ?>
@@ -464,7 +465,7 @@ function render_user_form(array $me, ?array $stalls, ?array $edit = null): void 
   <script>(function(){var r=document.getElementById('roleSel'),w=document.getElementById('audWrap');if(r&&w){var u=function(){w.hidden=r.value!=='auditor';};r.addEventListener('change',u);u();}})();</script>
   <script>(function(){var r=document.getElementById('roleSel'),w=document.getElementById('techWrap');if(r&&w){var u=function(){w.hidden=r.value!=='tech';var c=w.querySelectorAll('input');for(var i=0;i<c.length;i++)c[i].disabled=r.value!=='tech';};r.addEventListener('change',u);u();}})();</script>
   <script>(function(){var r=document.getElementById('roleSel'),f=document.getElementById('cashSecField');if(r&&f){var u=function(){f.hidden=['cash','fund','stock'].indexOf(r.value)<0;};r.addEventListener('change',u);u();}})();</script>
-  <script>(function(){var r=document.getElementById('roleSel'),m=document.getElementById('makerField'),s=document.getElementById('stallSel');if(!r)return;var p=r.form.querySelector('[name=pay_perm]');var u=function(){var no=['maker','mgodown','packer'].indexOf(r.value)>-1;if(m)m.hidden=r.value!=='mgodown';if(s)s.closest('.field').hidden=no;if(p)p.closest('.field').hidden=no||r.value==='kitchen'||r.value==='waiter';};r.addEventListener('change',u);u();   /* these roles have no stall and take no money */
+  <script>(function(){var r=document.getElementById('roleSel'),m=document.getElementById('makerField'),s=document.getElementById('stallSel');if(!r)return;var p=r.form.querySelector('[name=pay_perm]');var u=function(){var no=['maker','mgodown','packer'].indexOf(r.value)>-1;if(m)m.hidden=r.value!=='mgodown';if(s)s.closest('.field').hidden=no;if(p)p.closest('.field').hidden=no||r.value==='kitchen'||r.value==='waiter'||r.value==='tech';};r.addEventListener('change',u);u();   /* these roles have no stall and take no money */
   })();</script>
   <?php if (!$formCats): ?><p class="muted small">⚠️ <?= e(t($stalls === null ? 'cat.none_stall' : 'cat.none_on')) ?></p><?php endif; ?>
   <script>(function(){var r=document.getElementById('roleSel'),f=document.getElementById('catField');if(r&&f){var u=function(){f.hidden=!(r.value==='user'||r.value==='seller');};r.addEventListener('change',u);u();}

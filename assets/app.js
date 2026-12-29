@@ -86,7 +86,7 @@ const OMS = (() => {
     // Book slip order: 1) combo items (the combo with the bigger discount first, each combo's items together), 2) single items with their own discount, 3) items without any discount
     const rank = i => i.combo ? 0 : (i.disc > 0 ? 1 : 2);
     const slipItems = o.book ? o.items.map((i, n) => [i, n]).sort((a, b) => rank(a[0]) - rank(b[0]) || (rank(a[0]) === 0 ? (b[0].disc - a[0].disc || (a[0].combo < b[0].combo ? -1 : a[0].combo > b[0].combo ? 1 : 0)) : 0) || a[1] - b[1]).map(x => x[0]) : o.items;
-    const rows = slipItems.map(i => `<tr><td>${esc(i.name)}<br><small>${((o.book ? '' : weight(i.weight)) + (i.pack > 0 ? ' · ' + esc(t('rec.pack')) + ' +' + money(i.pack) : '') + dnote(i)).replace(/^ · /, '')}</small></td><td class="r">${i.qty}</td><td class="r">${money(gross(i))}</td><td class="r">${money(gross(i) * i.qty)}</td></tr>`).join('');
+    const rows = slipItems.map(i => `<tr><td>${esc(i.name)}${i.no ? ` <b class="rc-no">${esc(t('js.kt_no', {n: i.no}))}</b>` : ''}<br><small>${((o.book ? '' : weight(i.weight)) + (i.pack > 0 ? ' · ' + esc(t('rec.pack')) + ' +' + money(i.pack) : '') + dnote(i)).replace(/^ · /, '')}</small></td><td class="r">${i.qty}</td><td class="r">${money(gross(i))}</td><td class="r">${money(gross(i) * i.qty)}</td></tr>`).join('');
     // the totals are the LAST ROWS of the table: quantity under Qty, amount under Total. Book with a discount: the original total (no word), Discount, then Total.
     const rowT = (label, q, amt, cls) => `<tr class="rc-t ${cls || ''}"><td>${label}</td><td class="r">${q}</td><td></td><td class="r">${amt}</td></tr>`;
     const foot = saved > 0.004
@@ -115,7 +115,7 @@ const OMS = (() => {
       const cs = (i.counters || []).length ? (i.counters.length > 1 ? t('th.counters') : t('th.counter')) + ' ' + i.counters.join(', ') : '';
       return `
       <section class="rc-slip rc-qrslip"><div class="rc-qr">
-        ${cs ? `<div class="rc-counter">${esc(cs)}</div>` : ''}<div class="rc-item">${esc(i.name)} × ${i.qty}</div>
+        ${cs ? `<div class="rc-counter">${esc(cs)}</div>` : ''}<div class="rc-item">${esc(i.name)} × ${i.qty}${i.no ? ` <b class="rc-no">${esc(t('js.kt_no', {n: i.no}))}</b>` : ''}</div>
         <div class="rc-qrbox" data-qr="${n}"></div><div class="mono big">${esc(o.code)}</div></div></section>`; }).join('');
     // Barcode system: the items were handed over at once, so ONE page with ONE QR (and the order id) at the end - not one per item
     const oneQr = `<section class="rc-slip rc-qrslip"><div class="rc-qr"><div class="rc-qrbox" data-qr="0"></div><div class="mono big">${esc(o.code)}</div></div></section>`;
@@ -133,7 +133,7 @@ const OMS = (() => {
     rc.innerHTML = `<section class="rc-slip rc-kt"><div class="rc-head"><h2>${esc(t('js.kt_slip'))}</h2><div class="rc-stall">${esc(o.stall || '')}</div></div>
       ${o.table ? `<div class="rc-kt-tb">${esc(t('js.kt_table'))} ${esc(o.table)}</div>` : ''}
       <div class="rc-meta"><div><span>${esc(t('rec.order_id'))}</span><b class="mono">${esc(o.code)}</b></div><div><span>${esc(t('th.date'))}</span><b>${esc(o.at)}</b></div>${o.id < 0 ? `<div><span>${esc(t('js.dn_by'))}</span><b>${esc(o.by)}</b></div>` : ''}</div>
-      <table class="rc-table"><tbody>${o.items.map(i => `<tr><td class="q">${i.qty} ×</td><td>${esc(i.name)}${i.pack ? ' (' + esc(t('rec.pack')) + ')' : ''}${i.spice ? '<br>** ' + esc(t({1: 'js.dn_low', 2: 'js.dn_medium', 3: 'js.dn_high'}[i.spice])) + ' **' : ''}</td></tr>`).join('')}</tbody></table>
+      <table class="rc-table"><tbody>${o.items.map(i => `<tr><td class="q">${i.qty} ×</td><td>${esc(i.name)}${i.no ? ` <b class="rc-no">${esc(t('js.kt_no', {n: i.no}))}</b>` : ''}${i.pack ? ' (' + esc(t('rec.pack')) + ')' : ''}${i.spice ? '<br>** ' + esc(t({1: 'js.dn_low', 2: 'js.dn_medium', 3: 'js.dn_high'}[i.spice])) + ' **' : ''}</td></tr>`).join('')}</tbody></table>
       ${o.id < 0 ? '' : `<div class="rc-qr"><div class="rc-qrbox"></div><div class="mono big">${esc(o.code)}</div></div>`}</section>`;
     if (o.id > 0 && await libReady('QRCode')) { qr(rc.querySelector('.rc-qrbox'), o.code, 96); await new Promise(r => setTimeout(r, 150)); }
     const sent = new Promise(r => { addEventListener('afterprint', r, {once: true}); setTimeout(r, 3000); }); window.print(); await sent;

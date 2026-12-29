@@ -47,6 +47,24 @@ function render_cash_edit_days(array $days): void {
   </tbody></table>
 </section>
 <?php }
+/** Past days (before today) without ANY entry of the cash person: they count as submitted automatically, the super admin can allow an edit like on every submitted day.
+ *  $have[stall][date] = days that have entries. Returns [money, empty]: money[stall][date] = ['cash','online'] the stall admin collected on such a day; empty = [[stall_id, date], ...] newest first (nothing collected either; active stalls, from the day the stall was made) */
+function cash_auto_days(PDO $pdo, string $from, string $to, int $sel, array $have): array {
+    $last = date('Y-m-d', strtotime(business_date() . ' -1 day')); if ($to > $last) $to = $last;
+    if ($from > $to) return [[], []];
+    $q = $pdo->prepare("SELECT id, is_active, DATE(created_at) born FROM stalls WHERE event_id = ? AND type = 'food'" . ($sel ? ' AND id = ' . $sel : '') . ' ORDER BY id'); $q->execute([ev()]); $st = $q->fetchAll();
+    if (!$st) return [[], []];
+    require_once __DIR__ . '/direct.php';
+    $in = implode(',', array_map(fn($s) => (int)$s['id'], $st)); $sql = "SELECT stall_id, entry_date FROM user_collections WHERE stall_id IN ($in) AND entry_date BETWEEN ? AND ?"; $par = [$from, $to];
+    if (direct_ready()) { $sql .= " UNION SELECT stall_id, entry_date FROM direct_collections WHERE stall_id IN ($in) AND entry_date BETWEEN ? AND ?"; $par = [$from, $to, $from, $to]; }
+    $q = $pdo->prepare($sql); $q->execute($par); $money = [];
+    foreach ($q->fetchAll() as $r) if (!isset($have[$r['stall_id']][$r['entry_date']])) { $c = stall_collected($pdo, (int)$r['stall_id'], $r['entry_date']); if (abs($c['cash']) + abs($c['online']) > 0.004) $money[$r['stall_id']][$r['entry_date']] = $c; }
+    $empty = [];
+    foreach ($st as $s) { if (!(int)$s['is_active']) continue; $sid = (int)$s['id'];
+        for ($t = strtotime($to . ' 12:00'), $a = max($from, (string)$s['born']); ($d = date('Y-m-d', $t)) >= $a; $t = strtotime('-1 day', $t)) if (!isset($have[$sid][$d]) && !isset($money[$sid][$d])) $empty[] = [$sid, $d]; }
+    usort($empty, fn($x, $y) => [$y[1], $x[0]] <=> [$x[1], $y[0]]);
+    return [$money, $empty];
+}
 function cash_day_has_data(PDO $pdo, int $sid, string $date): bool {
     $q = $pdo->prepare('SELECT (SELECT COUNT(*) FROM cash_entries WHERE stall_id = ? AND entry_date = ?) + (SELECT COUNT(*) FROM online_collections WHERE stall_id = ? AND entry_date = ?)');
     $q->execute([$sid, $date, $sid, $date]); return (int)$q->fetchColumn() > 0;

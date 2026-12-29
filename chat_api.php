@@ -37,6 +37,7 @@ if ($action === 'send' && $dm) {
     }
 } elseif ($action === 'alarm') {
     if (!isset($stalls[$sid]) || $me['role'] === 'tech' || $me['role'] === 'super_admin') json_out(['ok' => false, 'error' => t('err.access_denied')], 403);
+    if (!alarm_on($sid)) json_out(['ok' => false, 'error' => t('tc.alarm_is_off')], 409);   // switched OFF by the stall admin (a page that was open before)
     $q = db()->prepare('SELECT 1 FROM chat_alarms WHERE stall_id = ? AND user_id = ? AND created_at > (NOW() - INTERVAL 20 SECOND)'); $q->execute([$sid, $me['id']]);
     if ($q->fetchColumn()) json_out(['ok' => false, 'error' => t('tc.err_wait')], 429);
     $n = chat_raise_alarm($me, $sid, $stalls[$sid]);

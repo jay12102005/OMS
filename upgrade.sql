@@ -1322,3 +1322,8 @@ CREATE TABLE IF NOT EXISTS raw_entry_items (
   KEY idx_rei (entry_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 ALTER TABLE mfg_stock_log ADD COLUMN IF NOT EXISTS entry_id INT UNSIGNED NULL DEFAULT NULL;
+
+-- 110. KITCHEN PER ITEM + ITEM NUMBER (Menu page of the stall admin, stalls with Kitchen person Yes). stall_items.kt_off 1 = the item does not go to the kitchen, the Serving gives it at once. stall_items.kt_num 1 = every order of the item gets a number,
+--      1, 2, 3 ... per stall and item, from 1 again every business day (kt_num_day, kt_num_last). order_items.kt_off / kt_no = what was valid for this order line.
+ALTER TABLE stall_items ADD COLUMN IF NOT EXISTS kt_off TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS kt_num TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS kt_num_day DATE NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS kt_num_last INT UNSIGNED NOT NULL DEFAULT 0;
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS kt_off TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS kt_no INT UNSIGNED NULL DEFAULT NULL;

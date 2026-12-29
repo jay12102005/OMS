@@ -133,14 +133,15 @@ function fetch_orders(PDO $pdo, string $where = '1=1', array $params = [], strin
     }
     $out = [];
     foreach ($rows as $o) {
-        $items = []; $tq = 0; $td = 0; $tw = 0.0; $ta = 0.0;
+        $items = []; $tq = 0; $td = 0; $tw = 0.0; $ta = 0.0; $kst = kt_state($o); $kHas = false;   // $kHas: a line of it belongs to the kitchen (the others can be given at once)
         foreach ($itemsByOrder[$o['id']] ?? [] as $it) {
             $q = (int)$it['qty']; $dq = (int)$it['delivered_qty'];
+            if (empty($it['kt_off'])) $kHas = true;
             $tq += $q; $td += $dq; $tw += $q * (float)$it['weight']; $ta += $q * (float)$it['price'];
             $items[] = [
                 'id' => (int)$it['id'], 'name' => $it['item_name'], 'price' => (float)$it['price'], 'pack' => (float)$it['pack_charge'], 'weight' => (float)$it['weight'],
                 'list' => isset($it['list_price']) && $it['list_price'] !== null ? (float)$it['list_price'] : null, 'disc' => (float)($it['discount_pct'] ?? 0), 'combo' => (string)($it['combo_name'] ?? ''),
-                'qty' => $q, 'delivered' => $dq, 'pending' => $q - $dq, 'deliveries' => $dels[$it['id']] ?? [],
+                'qty' => $q, 'delivered' => $dq, 'pending' => $q - $dq, 'prep' => $kst === 'prep' && empty($it['kt_off']), 'no' => (int)($it['kt_no'] ?? 0), 'deliveries' => $dels[$it['id']] ?? [],
                 'counters' => array_values($cnt[$dayOf($o)][(int)$it['item_id']][(int)$o['stall_id']] ?? (order_cross_on() ? array_replace(...($cnt[$dayOf($o)][(int)$it['item_id']] ?? [[]])) : [])),   // sellers of the order's stall; if the day's sellers are all in other stalls, theirs
             ];
         }
@@ -148,7 +149,7 @@ function fetch_orders(PDO $pdo, string $where = '1=1', array $params = [], strin
             'id' => (int)$o['id'], 'stall_name' => (string)($stN[(int)$o['stall_id']] ?? ''), 'barcode' => (cat_mode((string)($o['category'] ?? '')) === 'barcode'), 'code' => $vis[(int)($o['group_id'] ?? 0)] ?? $o['order_code'], 'customer' => $o['customer'], 'username' => $o['username'], 'payment' => $o['payment_method'],
             'total_qty' => $sellerId !== null ? $tq : (int)$o['total_qty'], 'total_weight' => $sellerId !== null ? $tw : (float)$o['total_weight'], 'total_amount' => $sellerId !== null ? $ta : (float)$o['total_amount'],
             'group' => (int)($o['group_id'] ?? 0), 'created_at' => $o['created_at'], 'created_label' => fmt_dt(strtotime($o['created_at'])),
-            'refunded' => (float)($o['refund_total'] ?? 0), 'table' => (string)($o['table_no'] ?? ''), 'kitchen' => kt_state($o), 'dine' => !empty($o['bill_id']),
+            'refunded' => (float)($o['refund_total'] ?? 0), 'table' => (string)($o['table_no'] ?? ''), 'kitchen' => $kHas ? $kst : '', 'dine' => !empty($o['bill_id']),
             'status' => !$items ? 'refunded' : ($td === 0 ? 'pending' : ($td >= $tq ? 'delivered' : 'partial')),
             'items' => $items, 'coupons' => $cps[(int)$o['id']] ?? [], 'book' => function_exists('is_book') && is_book(),
         ];

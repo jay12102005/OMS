@@ -115,6 +115,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash(t($adm['on'] ? 'dmix.now_off' : 'dmix.now_on', ['stall' => $stall['name'], 'name' => $adm['name']]));
             }
         }
+    } elseif ($action === 'delete') {   // only a stall that was never used (made by mistake); a stall with records can only be switched OFF
+        require_once __DIR__ . '/../includes/stall_delete.php';
+        [$ok, $msg] = stall_delete($pdo, (int)($_POST['id'] ?? 0)); flash($msg, $ok ? 'success' : 'error');
     } elseif ($action === 'toggle') {
         $sid = (int)($_POST['id'] ?? 0); $on = (string)($_POST['on'] ?? '') === '1' ? 1 : 0;   // the wanted state is sent, so a double click never switches it back. OFF: nobody of the stall can log in, logged-in people are out at their next page
         $st = $pdo->prepare('SELECT name FROM stalls WHERE id = ? AND event_id = ?'); $st->execute([$sid, ev()]); $nm = $st->fetchColumn();
@@ -127,6 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $stalls = $pdo->query('SELECT s.*, (SELECT COUNT(*) FROM users u WHERE u.stall_id = s.id AND u.role = "stall_admin") admins,
                               (SELECT COUNT(*) FROM users u WHERE u.stall_id = s.id AND u.role = "user") takers,
                               (SELECT COUNT(*) FROM users u WHERE u.stall_id = s.id AND u.role = "seller") sellers,
+                              (SELECT COUNT(*) FROM users u WHERE u.stall_id = s.id) people,
                               (SELECT COUNT(*) FROM stall_items si WHERE si.stall_id = s.id) items
                        FROM stalls s WHERE s.event_id = ' . ev() . ' ORDER BY s.type, s.name')->fetchAll();
 $cnt = [];   // stall => category => [users, sellers, items]
@@ -175,6 +179,8 @@ render_header(t('nav.stalls'), 'stalls');
           <?php endif; ?>
           <form method="post" class="inline stl-sw"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$s['id'] ?>"><input type="hidden" name="on" value="<?= $s['is_active'] ? 0 : 1 ?>">
             <button class="sw <?= $s['is_active'] ? 'sw-on' : 'sw-off' ?>" onclick="return confirm(<?= e(json_encode(t($s['is_active'] ? 'stall.confirm_off' : 'stall.confirm_on', ['stall' => $s['name']]), JSON_UNESCAPED_UNICODE)) ?>)"><i></i><span><?= e($s['is_active'] ? t('cset.on') : t('cset.off')) ?></span></button></form>
+          <form method="post" class="inline stl-sw"><?= csrf_field() ?><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= (int)$s['id'] ?>">
+            <button class="btn btn-danger btn-sm" onclick="return confirm(<?= e(json_encode(t('stall.confirm_delete', ['stall' => $s['name'], 'n' => (int)$s['people']]), JSON_UNESCAPED_UNICODE)) ?>)"><?= e(t('menu.delete')) ?></button></form>
         </td>
       </tr>
       <?php if ($s['type'] === 'food'): ?>

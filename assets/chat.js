@@ -111,7 +111,7 @@
     let mode = 0;   // 0 = stall group, 1 = private chat with the Super Admin (stall admin only)
     const sw = C.dm ? el('div', 'tc-sw') : null; let bG = null, bS = null;
     if (sw) { bG = el('button', 'tc-swb on', '👥 ' + T.grp); bS = el('button', 'tc-swb', '🔒 ' + T.sup); bG.type = bS.type = 'button'; sw.append(bG, bS); }
-    const pane = Pane(panel, {stall: C.stall, title: C.stallName, sub: T.online, canAlarm: true, dmNote: () => T.dm_note, onClose: () => setOpen(false), onData: j => {
+    const pane = Pane(panel, {stall: C.stall, title: C.stallName, sub: T.online, canAlarm: C.alarm !== false, dmNote: () => T.dm_note, onClose: () => setOpen(false), onData: j => {
       if (sw) { const g = mode ? (j.total || 0) : 0, d = mode ? 0 : (j.dm_total || 0); bG.textContent = '👥 ' + T.grp + (g ? ' (' + g + ')' : ''); bS.textContent = '🔒 ' + T.sup + (d ? ' (' + d + ')' : ''); }
       const n = open ? (sw ? (mode ? (j.total || 0) : (j.dm_total || 0)) : 0) : ((j.total || 0) + (j.dm_total || 0)); const b = tab.querySelector('.tc-badge'); b.textContent = n > 99 ? '99+' : n; b.style.display = n ? '' : 'none'; } });
     if (sw) { panel.insertBefore(sw, panel.querySelector('.tc-msgs')); const go = m => { mode = m; bG.classList.toggle('on', !m); bS.classList.toggle('on', !!m); pane.reset(C.stall, m ? C.dm : 0); pane.title(m ? T.sup : C.stallName); clearTimeout(timer); tick(); }; bG.addEventListener('click', () => go(0)); bS.addEventListener('click', () => go(1)); }

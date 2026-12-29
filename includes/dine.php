@@ -53,7 +53,7 @@ function dn_stock_back(PDO $pdo, int $sid, array $lines): void {   // only what 
     foreach ($lines as $l) if ((string)$l['created_at'] >= today_start()) $u->execute([(int)$l['qty'], $sid, (int)$l['item_id']]);
 }
 /** one "Add": the items go to the kitchen, the table gets a bill when it has none. $rid = same press sent twice -> saved once. */
-function dn_add(PDO $pdo, array $me, int $sid, int $tableId, string $rid, array $in): void {
+function dn_add(PDO $pdo, array $me, int $sid, int $tableId, string $rid, array $in, int $seen = 0): void {
     if ($rid === '') throw new RuntimeException(t('api.unknown'));
     $want = []; $need = [];
     foreach ($in as $l) {
@@ -65,10 +65,10 @@ function dn_add(PDO $pdo, array $me, int $sid, int $tableId, string $rid, array 
     $done = function () use ($pdo, $rid, $me): bool { $q = $pdo->prepare('SELECT 1 FROM dine_rounds WHERE rid = ? AND user_id = ?'); $q->execute([$rid, (int)$me['id']]); return (bool)$q->fetchColumn(); };
     if ($done()) return;
     try {
-        dn_tx($pdo, function () use ($pdo, $me, $sid, $tableId, $rid, $want, $need) {
+        dn_tx($pdo, function () use ($pdo, $me, $sid, $tableId, $rid, $want, $need, $seen) {
             $q = $pdo->prepare('SELECT * FROM dine_tables WHERE id = ? AND stall_id = ? AND is_active = 1 FOR UPDATE'); $q->execute([$tableId, $sid]); $tb = $q->fetch(); if (!$tb) throw new RuntimeException(t('api.dn_table'));
-            $q = $pdo->prepare('SELECT id, status FROM dine_bills WHERE table_id = ? AND status IN (1,2) FOR UPDATE'); $q->execute([$tableId]); $b = $q->fetch();
-            if ($b && (int)$b['status'] === 2) throw new RuntimeException(t('api.dn_at_cashier'));
+            $q = $pdo->prepare('SELECT id, status FROM dine_bills WHERE table_id = ? AND status = 1 FOR UPDATE'); $q->execute([$tableId]); $b = $q->fetch();   // a completed bill waits at the cashier, the table is free for the next guests
+            if ($seen > 0 && (int)($b['id'] ?? 0) !== $seen) throw new RuntimeException(t('api.dn_at_cashier'));   // another phone completed the bill meanwhile: these items must not start a new bill unnoticed
             $ids = array_keys($need); $in = implode(',', $ids);
             $pdo->query("SELECT item_id FROM stall_items WHERE stall_id = $sid AND item_id IN ($in) ORDER BY item_id FOR UPDATE")->fetchAll();
             $db = array_column(dn_items($pdo, $sid, $ids), null, 'id'); if (count($db) !== count($need)) throw new RuntimeException(t('api.unavailable'));
@@ -80,9 +80,10 @@ function dn_add(PDO $pdo, array $me, int $sid, int $tableId, string $rid, array 
             }
             if ($b) $bid = (int)$b['id']; else { $pdo->prepare('INSERT INTO dine_bills (stall_id, table_id, table_name, opened_by) VALUES (?,?,?,?)')->execute([$sid, $tableId, $tb['name'], (int)$me['id']]); $bid = (int)$pdo->lastInsertId(); }
             $kit = kt_active($sid);   // no active Kitchen person: nothing waits, the round counts as ready
-            $pdo->prepare('INSERT INTO dine_rounds (bill_id, stall_id, user_id, rid, state, kprint' . ($kit ? '' : ', ready_at') . ') VALUES (?,?,?,?,?,?' . ($kit ? '' : ',NOW()') . ')')->execute([$bid, $sid, (int)$me['id'], $rid, $kit ? 1 : 2, $kit ? 0 : 1]); $rd = (int)$pdo->lastInsertId();
+            $round = function (bool $k, string $r) use ($pdo, $bid, $sid, $me): int { $pdo->prepare('INSERT INTO dine_rounds (bill_id, stall_id, user_id, rid, state, kprint' . ($k ? '' : ', ready_at') . ') VALUES (?,?,?,?,?,?' . ($k ? '' : ',NOW()') . ')')->execute([$bid, $sid, (int)$me['id'], $r, $k ? 1 : 2, $k ? 0 : 1]); return (int)$pdo->lastInsertId(); };
+            $noK = $kit ? array_flip(kti_off($pdo, $sid, $ids)) : []; $rounds = [];   // items the stall admin switched off for the kitchen: a round of their own, ready at once
             $ins = $pdo->prepare('INSERT INTO dine_lines (bill_id, round_id, item_id, item_name, category, price, weight, qty, spice) VALUES (?,?,?,?,?,?,?,?,?)');
-            foreach ($want as $w) { $d = $db[$w['id']]; $pr = mp_parts($d, $w['q'], $w['p'] === '' ? [] : [$w['p'] => $w['q']])[0][0]; $ins->execute([$bid, $rd, $w['id'], mp_name($d, $pr, $sid), $d['category'], $pr, $d['weight'], $w['q'], dn_spicy((string)$d['category']) && $w['sp'] ? $w['sp'] : null]); }
+            foreach ($want as $w) { $d = $db[$w['id']]; $wk = $kit && !isset($noK[$w['id']]); $rd = $rounds[(int)$wk] ??= $round($wk, $rounds ? $rid . '-2' : $rid); $pr = mp_parts($d, $w['q'], $w['p'] === '' ? [] : [$w['p'] => $w['q']])[0][0]; $ins->execute([$bid, $rd, $w['id'], mp_name($d, $pr, $sid), $d['category'], $pr, $d['weight'], $w['q'], dn_spicy((string)$d['category']) && $w['sp'] ? $w['sp'] : null]); }
         });
     } catch (PDOException $e) { if (($e->errorInfo[1] ?? 0) == 1062 && $done()) return; throw $e; }   // the same press arrived twice at the same moment
 }
@@ -113,6 +114,7 @@ function dn_reject(PDO $pdo, array $me, int $sid, int $roundId, int $lineId): vo
     if (!dn_rej_ready()) throw new RuntimeException(t('api.unknown'));
     dn_tx($pdo, function () use ($pdo, $me, $sid, $roundId, $lineId) {
         $q = $pdo->prepare('SELECT bill_id FROM dine_rounds WHERE id = ? AND stall_id = ?'); $q->execute([$roundId, $sid]); $bid = (int)$q->fetchColumn();
+        $q = $pdo->prepare('SELECT t.id FROM dine_tables t JOIN dine_bills b ON b.table_id = t.id WHERE b.id = ? FOR UPDATE'); $q->execute([$bid]); $tid = (int)$q->fetchColumn();
         $q = $pdo->prepare('SELECT status FROM dine_bills WHERE id = ? AND stall_id = ? FOR UPDATE'); $q->execute([$bid, $sid]); $st = (int)$q->fetchColumn();
         if ($st !== 1 && $st !== 2) throw new RuntimeException(t($st === 3 ? 'api.dn_paid' : 'api.dn_changed'));
         $q = $pdo->prepare('SELECT state, created_at FROM dine_rounds WHERE id = ? FOR UPDATE'); $q->execute([$roundId]); $r = $q->fetch();
@@ -121,7 +123,7 @@ function dn_reject(PDO $pdo, array $me, int $sid, int $roundId, int $lineId): vo
         if (!$ls) return;   // pressed twice, or the Order person removed it
         $pdo->prepare('UPDATE dine_lines SET rejected_at = NOW(), rejected_by = ? WHERE id IN (' . implode(',', array_map(fn($l) => (int)$l['id'], $ls)) . ')')->execute([(int)$me['id']]);
         dn_stock_back($pdo, $sid, array_map(fn($l) => $l + ['created_at' => $r['created_at']], $ls));
-        if ($st === 2) { $q = $pdo->prepare('SELECT 1 FROM dine_lines WHERE bill_id = ? AND rejected_at IS NULL LIMIT 1'); $q->execute([$bid]); if (!$q->fetchColumn()) $pdo->prepare('UPDATE dine_bills SET status = 1, completed_at = NULL WHERE id = ?')->execute([$bid]); }   // nothing left to pay: back to the Order person
+        if ($st === 2) { $q = $pdo->prepare('SELECT 1 FROM dine_lines WHERE bill_id = ? AND rejected_at IS NULL LIMIT 1'); $q->execute([$bid]); if (!$q->fetchColumn()) $pdo->prepare('UPDATE dine_bills SET status = ?, completed_at = NULL WHERE id = ?')->execute([dn_other_open($pdo, $tid, $bid) ? 4 : 1, $bid]); }   // nothing left to pay: back to the Order person (closed when the table has new guests)
     });
 }
 /** Order person: Complete (the bill goes to the cashier). Only when the kitchen has made everything. $total = what the page showed (another phone may have added something). */
@@ -133,6 +135,19 @@ function dn_complete(PDO $pdo, int $sid, int $bid, float $total): void {
         if (!$b || $b['qty'] < 1 || abs($b['total'] - $total) > 0.005) throw new RuntimeException(t('api.dn_changed'));
         if ($b['prep'] > 0) throw new RuntimeException(t('js.dn_wait_kitchen'));
         $pdo->prepare('UPDATE dine_bills SET status = 2, completed_at = NOW() WHERE id = ?')->execute([$bid]);
+    });
+}
+/** has the table another open bill (new guests)? */
+function dn_other_open(PDO $pdo, int $tableId, int $bid): bool { $q = $pdo->prepare('SELECT 1 FROM dine_bills WHERE table_id = ? AND status = 1 AND id <> ? LIMIT 1'); $q->execute([$tableId, $bid]); return (bool)$q->fetchColumn(); }
+/** Order person: a completed bill that is not paid yet is opened again. Only while nobody new sits at the table: a table has one open bill. */
+function dn_reopen(PDO $pdo, int $sid, int $tableId, int $bid): void {
+    dn_tx($pdo, function () use ($pdo, $sid, $tableId, $bid) {
+        $q = $pdo->prepare('SELECT id FROM dine_tables WHERE id = ? AND stall_id = ? FOR UPDATE'); $q->execute([$tableId, $sid]); if (!$q->fetchColumn()) throw new RuntimeException(t('api.dn_table'));
+        $q = $pdo->prepare('SELECT status FROM dine_bills WHERE id = ? AND stall_id = ? AND table_id = ? FOR UPDATE'); $q->execute([$bid, $sid, $tableId]); $st = (int)$q->fetchColumn();
+        if ($st === 1) return;   // pressed twice
+        if ($st !== 2) throw new RuntimeException(t($st === 3 ? 'api.dn_paid' : 'api.dn_changed'));
+        if (dn_other_open($pdo, $tableId, $bid)) throw new RuntimeException(t('api.dn_new_guests'));
+        $pdo->prepare('UPDATE dine_bills SET status = 1, completed_at = NULL WHERE id = ?')->execute([$bid]);
     });
 }
 /** Order person: everything of the table was rejected, the table is free again */
@@ -194,13 +209,13 @@ function dn_receipt(PDO $pdo, int $oid): array {
     if ((int)($o['group'] ?? 0) > 0) foreach (fetch_orders($pdo, 'o.group_id = ? AND o.id <> ?', [$oid, $oid], 'o.id', 10) as $x) { $o['items'] = array_merge($o['items'], $x['items']); foreach (['total_qty', 'total_amount', 'total_weight'] as $f) $o[$f] += $x[$f] ?? 0; }
     return $o;
 }
-/** the rounds of the tables for the kitchen page, in the form of kt_tickets(). id = minus the round id. */
+/** the rounds of the tables for the kitchen page, in the form of kt_tickets(). id = minus the round id. Ready ones only while the bill is open: after Complete the table is free. */
 function dn_tickets(PDO $pdo, int $sid, int $state): array {
     if (!dn_ready()) return [];
-    $q = $pdo->prepare('SELECT r.*, b.table_name, u.username, l.id AS lid, l.item_id, l.item_name, l.qty, l.spice FROM (SELECT * FROM dine_rounds WHERE stall_id = ? AND state = ? AND created_at >= ? ORDER BY ' . ($state === 1 ? 'id LIMIT 400' : 'ready_at DESC LIMIT 60') . ') r
+    $q = $pdo->prepare('SELECT r.*, b.table_id, b.table_name, u.username, l.id AS lid, l.item_id, l.item_name, l.qty, l.spice FROM (SELECT * FROM dine_rounds WHERE stall_id = ? AND state = ? AND created_at >= ?' . ($state === 2 ? ' AND ready_by IS NOT NULL AND bill_id IN (SELECT id FROM dine_bills WHERE stall_id = ' . $sid . ' AND status = 1)' : '') . ' ORDER BY ' . ($state === 1 ? 'id LIMIT 400' : 'ready_at DESC LIMIT 200') . ') r
         JOIN dine_bills b ON b.id = r.bill_id AND b.status <> 4 JOIN dine_lines l ON l.round_id = r.id' . dn_live_sql() . ' LEFT JOIN users u ON u.id = r.user_id ORDER BY l.id'); $q->execute([$sid, $state, today_start()]); $o = [];
     foreach (by_code($q->fetchAll()) as $r) {
-        $i = (int)$r['id']; $o[$i] ??= ['id' => -$i, 'code' => 'B' . $r['bill_id'], 'table' => (string)$r['table_name'], 'at' => date('h:i A', strtotime($r['created_at'])), 'ts' => strtotime($r['created_at']), 'rts' => $r['ready_at'] ? strtotime($r['ready_at']) : 0, 'by' => (string)$r['username'], 'ready' => $r['ready_at'] ? date('h:i A', strtotime($r['ready_at'])) : '', 'printed' => (bool)(int)$r['kprint'], 'given' => false, 'items' => []];
+        $i = (int)$r['id']; $o[$i] ??= ['id' => -$i, 'code' => 'B' . $r['bill_id'], 'tid' => (int)$r['table_id'], 'table' => (string)$r['table_name'], 'at' => date('h:i A', strtotime($r['created_at'])), 'ts' => strtotime($r['created_at']), 'rts' => $r['ready_at'] ? strtotime($r['ready_at']) : 0, 'by' => (string)$r['username'], 'ready' => $r['ready_at'] ? date('h:i A', strtotime($r['ready_at'])) : '', 'printed' => (bool)(int)$r['kprint'], 'given' => false, 'items' => []];
         $o[$i]['items'][] = ['line' => (int)$r['lid'], 'name' => $r['item_name'], 'qty' => (int)$r['qty'], 'pack' => false, 'spice' => $r['spice'] ? (int)$r['spice'] : 0];
     }
     return array_values($o);

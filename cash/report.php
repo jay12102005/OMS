@@ -64,8 +64,11 @@ $allStalls = array_unique(array_merge(array_keys($stallTot), array_keys($onlineT
 $dayKeys = [];   // every stall + date that has cash or online data
 foreach ($detail as $sid => $bd) foreach ($bd as $d => $_) $dayKeys[$sid][$d] = true;
 foreach ($onlineDay as $sid => $bd) foreach ($bd as $d => $_) $dayKeys[$sid][$d] = true;
+[$autoMoney, $autoEmpty] = cash_auto_days($pdo, $from, $to, $sel, $dayKeys);   // past days without an entry of the cash person = submitted automatically
+foreach ($autoMoney as $sid => $bd) foreach ($bd as $d => $_) $dayKeys[$sid][$d] = true;   // the stall admin collected money on it: the day gets its card
 krsort($dayKeys); foreach ($dayKeys as &$ds) krsort($ds); unset($ds);
-$hasData = $rows || $onlineRows;
+$hasData = $rows || $onlineRows || $autoMoney;
+$offStall = array_flip($pdo->query('SELECT id FROM stalls WHERE is_active = 0 AND event_id = ' . ev())->fetchAll(PDO::FETCH_COLUMN));   // the cash person cannot open a stall that is OFF
 $stmt = cash_statement($pdo, $from, $to, $sel);
 if (($_GET['export'] ?? '') === 'xlsx') cash_statement_xlsx($stmt, 'cash-collection-report-' . ($from === $to ? $from : $from . '_to_' . $to) . ($sel ? '-stall' . $sel : '') . '.xlsx');
 $rounds = cash_rounds_for_report($pdo, $from, $to, $sel);
@@ -87,7 +90,8 @@ if (($f = doc_requested()) !== '') {   // Word / PDF: the same parts, in the sam
             $byRound = $detail[$sid][$date] ?? []; $dt = 0; foreach ($byRound as $r) $dt += array_sum($r);
             $on = $onlineDay[$sid][$date] ?? []; $onT = 0; foreach ($on as $r) $onT += (float)$r['amount'];
             $cols = array_values(array_filter(cash_cats_all(), function ($c) use ($sid, $byRound) { if (stall_cat_ok((int)$sid, $c) && in_array($c, cash_stall_cats((int)$sid), true)) return true; foreach ($byRound as $r) if (isset($r[$c])) return true; return false; }));
-            $ttl = ($byStall[$sid] ?? $sid) . ' - ' . fmt_date(strtotime($date)) . (!empty($days[$sid][$date]) ? ' - ' . t('cash.day_done') : '');
+            $ttl = ($byStall[$sid] ?? $sid) . ' - ' . fmt_date(strtotime($date)) . (!empty($days[$sid][$date]) ? ' - ' . t('cash.day_done') : (isset($autoMoney[$sid][$date]) ? ' - ' . t('cd.auto_done') : ''));
+            if ($am = $autoMoney[$sid][$date] ?? null) { $blocks[] = ['k' => 'text', 'text' => $ttl . ': ' . t('mc.stall_box') . ' - ' . t('pay.cash') . ' ' . money($am['cash'], (int)$sid) . ', ' . t('pay.online') . ' ' . money($am['online'], (int)$sid)]; continue; }
             if ($byRound) {
                 $rr = []; foreach ($rounds as $n => $_rd) $rr[] = array_merge([round_label($n)], array_map(fn($c) => isset($byRound[$n][$c]) ? (float)$byRound[$n][$c] : '-', $cols), [(float)array_sum($byRound[$n] ?? [])]);
                 $rr[] = ['c' => array_merge([t('cash.grand_total')], array_fill(0, count($cols), ''), [(float)$dt]), 'b' => true];
@@ -153,15 +157,20 @@ render_header(t('nav.cash_report'), 'cashrep');
     $cols = array_values(array_filter(cash_cats_all(), function ($c) use ($sid, $byRound) { if (stall_cat_ok((int)$sid, $c) && in_array($c, cash_stall_cats((int)$sid), true)) return true; foreach ($byRound as $r) if (isset($r[$c])) return true; return false; }));   // the stall's categories + any that has data ?>
 <section class="card">
   <h2><?= e($byStall[$sid] ?? $sid) ?> · <?= e(fmt_date(strtotime($date))) ?>
-    <?php $isDone = !empty($days[$sid][$date]); $isGr = !empty($granted[$sid][$date]); $ec = (int)($dayRow[$sid][$date]['edit_count'] ?? 0);
-          if ($isDone): ?><span class="badge b-green">✔ <?= e(t('cash.day_done')) ?></span><?= $ec ? ' <span class="badge b-amber">' . e(t('cd.edited_n', ['n' => $ec])) . '</span>' : '' ?><?= $isGr ? ' <span class="badge b-blue">✏️ ' . e(t('cd.edit_allowed')) . '</span>' : '' ?><?php else: ?><span class="badge b-amber"><?= e(t('cash.day_not_submitted')) ?></span><?= $isGr ? ' <span class="badge b-blue">✏️ ' . e(t('cd.edit_allowed')) . '</span>' : '' ?><?php endif; ?></h2>
+    <?php $isDone = !empty($days[$sid][$date]); $isGr = !empty($granted[$sid][$date]); $ec = (int)($dayRow[$sid][$date]['edit_count'] ?? 0); $am = $autoMoney[$sid][$date] ?? null;
+          if ($isDone): ?><span class="badge b-green">✔ <?= e(t('cash.day_done')) ?></span><?= $ec ? ' <span class="badge b-amber">' . e(t('cd.edited_n', ['n' => $ec])) . '</span>' : '' ?><?= $isGr ? ' <span class="badge b-blue">✏️ ' . e(t('cd.edit_allowed')) . '</span>' : '' ?><?php else: ?><span class="badge <?= $am ? 'b-green' : 'b-amber' ?>"><?= $am ? '✔ ' . e(t('cd.auto_done')) : e(t('cash.day_not_submitted')) ?></span><?= $isGr ? ' <span class="badge b-blue">✏️ ' . e(t('cd.edit_allowed')) . '</span>' : '' ?><?php endif; ?></h2>
   <div class="unlock-row">
     <?php $post = fn(string $act, string $label, string $cls, string $conf = '') => print('<form method="post" class="inline" ' . ($conf !== '' ? 'onsubmit="return confirm(' . e(json_encode($conf, JSON_UNESCAPED_UNICODE)) . ')"' : '') . '>' . csrf_field() . '<input type="hidden" name="action" value="' . $act . '"><input type="hidden" name="stall" value="' . (int)$sid . '"><input type="hidden" name="date" value="' . e($date) . '"><button class="btn btn-sm ' . $cls . '">' . $label . '</button></form>');
-    if ($me['role'] === 'cash' && !$isDone) $post('day_submit', '✔ ' . e(t('cash.day_submit')), 'btn-success', t('cash.confirm_day'));
+    if ($me['role'] === 'cash' && !$isDone && !$am) $post('day_submit', '✔ ' . e(t('cash.day_submit')), 'btn-success', t('cash.confirm_day'));
     if ($me['role'] === 'cash' && $isGr && ($isDone || $date < business_date()) && ($byStall[$sid] ?? null) !== null): $stt = $pdo->prepare('SELECT type FROM stalls WHERE id = ?'); $stt->execute([$sid]); if ($stt->fetchColumn() === 'food'): ?><a class="btn btn-sm btn-outline" href="<?= e(url('cash/rounds.php?stall=' . (int)$sid . '&date=' . $date)) ?>">✏️ <?= e(t('cd.edit_this_day')) ?></a><?php endif; endif;
-    if ($me['role'] === 'super_admin' && ($isDone || $date < business_date()) && !$isGr && cash_edit_ready()) $post('allow_edit', '✏️ ' . e(t('cd.allow_edit')), 'btn-outline', t('cd.confirm_allow'));
+    if ($me['role'] === 'super_admin' && isset($offStall[$sid]) && !$isGr) echo '<span class="muted small">' . e(t('cd.stall_off')) . '</span>';
+    elseif ($me['role'] === 'super_admin' && ($isDone || $date < business_date()) && !$isGr && cash_edit_ready()) $post('allow_edit', '✏️ ' . e(t('cd.allow_edit')), 'btn-outline', t('cd.confirm_allow'));
     if ($me['role'] === 'super_admin' && $isGr) $post('cancel_edit', '✕ ' . e(t('cd.cancel_edit')), 'btn-ghost'); ?>
   </div>
+  <?php if ($am): ?>
+  <p class="muted small"><?= e(t('cd.auto_note')) ?></p>
+  <p><b><?= e(t('mc.stall_box')) ?>:</b> <span class="badge b-blue"><?= e(t('pay.cash')) ?> <?= e(money($am['cash'], (int)$sid)) ?></span> <span class="badge b-blue"><?= e(t('pay.online')) ?> <?= e(money($am['online'], (int)$sid)) ?></span></p>
+  <?php endif; ?>
   <?php if ($byRound): ?>
   <table class="rtable"><thead><tr><th><?= e(t('cash.round')) ?></th>
     <?php foreach ($cols as $c): ?><th class="num"><?= e(cgrp_name((int)$sid, $c)) ?></th><?php endforeach; ?><th class="num"><?= e(t('common.total')) ?></th></tr></thead><tbody>
@@ -183,4 +192,17 @@ render_header(t('nav.cash_report'), 'cashrep');
   <p class="day-all"><b><?= e(t('cash.day_total')) ?> (<?= e(t('cash.all_total')) ?>): <?= e(money($dt + $onT, (int)$sid)) ?></b></p>
 </section>
 <?php endforeach; endforeach; endif; ?>
+<?php if ($autoEmpty && $me['role'] === 'super_admin'): $nEmpty = count($autoEmpty); ?>
+<section class="card">
+  <h2><?= e(t('cd.empty_title')) ?> <span class="muted">(<?= $nEmpty ?>)</span></h2>
+  <p class="muted small"><?= e(t('cd.empty_note')) ?><?= $nEmpty > 100 ? ' ' . e(t('cd.empty_max', ['n' => 100])) : '' ?></p>
+  <table class="rtable"><thead><tr><th><?= e(t('common.stall')) ?></th><th><?= e(t('th.date')) ?></th><th><?= e(t('th.status')) ?></th><th></th></tr></thead><tbody>
+  <?php foreach (array_slice($autoEmpty, 0, 100) as [$sid, $date]): $isGr = !empty($granted[$sid][$date]); ?>
+    <tr><td data-label="<?= e(t('common.stall')) ?>"><b><?= e($byStall[$sid] ?? $sid) ?></b></td><td data-label="<?= e(t('th.date')) ?>"><?= e(fmt_date(strtotime($date))) ?></td>
+      <td data-label="<?= e(t('th.status')) ?>"><?= $isGr ? '<span class="badge b-blue">✏️ ' . e(t('cd.edit_allowed')) . '</span>' : '<span class="badge b-green">✔ ' . e(t('cd.auto_done')) . '</span>' ?></td>
+      <td class="actions"><?php if (cash_edit_ready()): ?><form method="post" class="inline"<?= $isGr ? '' : ' onsubmit="return confirm(' . e(json_encode(t('cd.confirm_allow'), JSON_UNESCAPED_UNICODE)) . ')"' ?>><?= csrf_field() ?><input type="hidden" name="action" value="<?= $isGr ? 'cancel_edit' : 'allow_edit' ?>"><input type="hidden" name="stall" value="<?= (int)$sid ?>"><input type="hidden" name="date" value="<?= e($date) ?>"><button class="btn btn-sm <?= $isGr ? 'btn-ghost' : 'btn-outline' ?>"><?= $isGr ? '✕ ' . e(t('cd.cancel_edit')) : '✏️ ' . e(t('cd.allow_edit')) ?></button></form><?php endif; ?></td></tr>
+  <?php endforeach; ?>
+  </tbody></table>
+</section>
+<?php endif; ?>
 <?php render_footer(); ?>

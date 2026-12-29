@@ -26,7 +26,7 @@
     const rows = o.items.map(it => {
       const dl = it.deliveries.map(d => `<div class="dlog">✔ ${d.qty} × <b>${esc(d.by)}</b><span class="dt"> · ${esc(d.at)}${viaTxt(d)}</span></div>`).join('');
       const val = Math.min(draft[it.id] ?? it.pending, it.pending);
-      const act = it.pending > 0 && o.kitchen === 'prep' ? `<span class="badge b-amber">${esc(t('status.prep'))}</span>` : it.pending > 0
+      const act = it.pending > 0 && it.prep ? `<span class="badge b-amber">${esc(t('status.prep'))}</span>` : it.pending > 0
         ? `<div class="deliver">
              <div class="qty-step">
                <button type="button" data-step="-1" aria-label="${esc(t('sum.dec'))}" ${val <= 1 ? 'disabled' : ''}>−</button>
@@ -37,7 +37,7 @@
            </div>`
         : `<span class="badge b-green">${esc(t('sales.done_badge'))}</span>`;
       return `<tr>
-        <td class="c-item"><b>${esc(it.name)}</b><div class="muted small">${money(it.price)}${wtSep(it.weight)}${it.pack > 0 ? ' · 📦 ' + esc(t('rec.pack')) + ' +' + money(it.pack) : ''}</div>${dl}</td>
+        <td class="c-item"><b>${esc(it.name)}</b>${it.no ? ` <span class="kt-no">${esc(t('js.kt_no', {n: it.no}))}</span>` : ''}<div class="muted small">${money(it.price)}${wtSep(it.weight)}${it.pack > 0 ? ' · 📦 ' + esc(t('rec.pack')) + ' +' + money(it.pack) : ''}</div>${dl}</td>
         <td class="num c-num">${it.qty}</td>
         <td class="num c-num">${it.delivered}</td>
         <td class="num c-num">${it.pending}</td>
@@ -201,7 +201,7 @@
   // ---- Order modal ----
   // The order is shown as a card on the Scan page; a problem (refunded / not found / already delivered) is a red bar on top of the card, never a popup
   let openPrep = false;   // the card on the Scan page waits for the kitchen: it opens by itself when it is ready
-  function showOrder(o, bar) { openPrep = o.kitchen === 'prep'; scanRes.innerHTML = card(o, bar && o.status === 'delivered' ? t('sales.bar_delivered') : (openPrep ? t('sales.bar_prep') : '')); }
+  function showOrder(o, bar) { openPrep = o.kitchen === 'prep'; scanRes.innerHTML = card(o, bar && o.status === 'delivered' ? t('sales.bar_delivered') : (openPrep ? t(o.items.some(i => i.pending > 0 && !i.prep) ? 'sales.bar_prep_some' : 'sales.bar_prep') : '')); }
   async function openOrder(code, how) {
     const no = ++openNo; openCode = null; openPrep = false;
     scanRes.innerHTML = `<section class="card order-card"><p class="empty">${esc(code)} · ${esc(t('js.loading'))}</p></section>`;   // the previous customer's card goes away at once

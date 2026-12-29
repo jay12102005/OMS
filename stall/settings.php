@@ -1,19 +1,21 @@
 <?php
-// Settings of the stall admin (only a stall with a Kitchen person): Table number ON / OFF
+// Settings of the stall admin: alarm of the Technical person ON / OFF, Table number ON / OFF (a stall with a Kitchen person and no Order person), open table bills
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/layout.php';
+require_once __DIR__ . '/../includes/chat.php';
 $me = require_login(['stall_admin']);
 $stall = stall_ctx($me, true); $sid = (int)$stall['id'];
-$kon = kt_on($sid); if (!$kon && !dn_bills_open($sid)) { flash(t('kt.off'), 'error'); redirect('stall/stock.php'); }
+$kon = kt_on($sid); $chat = chat_ready() && app_settings_ready(); if (!$chat && !$kon && !dn_bills_open($sid)) { flash(t('kt.off'), 'error'); redirect('stall/stock.php'); }
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
-    if (($_POST['action'] ?? '') === 'table') { $on = ($_POST['on'] ?? '0') === '1'; db()->prepare('UPDATE stalls SET table_on = ? WHERE id = ? AND event_id = ?')->execute([$on ? 1 : 0, $sid, ev()]); flash(t($on ? 'kt.table_on_done' : 'kt.table_off_done')); }   // the button sends the wanted state, so a double click does not switch it back
+    if (($_POST['action'] ?? '') === 'table' && $kon && !dn_on($sid)) { $on = ($_POST['on'] ?? '0') === '1'; db()->prepare('UPDATE stalls SET table_on = ? WHERE id = ? AND event_id = ?')->execute([$on ? 1 : 0, $sid, ev()]); flash(t($on ? 'kt.table_on_done' : 'kt.table_off_done')); }   // the button sends the wanted state, so a double click does not switch it back
+    if (($_POST['action'] ?? '') === 'alarm' && $chat) { $aOn = ($_POST['on'] ?? '0') === '1'; alarm_set($sid, $aOn); flash(t($aOn ? 'tc.set_on' : 'tc.set_off')); }
     if (in_array($_POST['action'] ?? '', ['bill_cancel', 'bill_send'], true) && dn_ready()) {   // Order person: open bills of the tables
         $b = (int)($_POST['bill'] ?? 0);
         if ($_POST['action'] === 'bill_cancel') $ok = dn_cancel(db(), $me, $sid, $b);
         else { $q = db()->prepare('UPDATE dine_bills SET status = 2, completed_at = NOW() WHERE id = ? AND stall_id = ? AND status = 1'); $q->execute([$b, $sid]); $ok = $q->rowCount() > 0; }
         flash(t($ok ? ($_POST['action'] === 'bill_cancel' ? 'dn.cancelled' : 'dn.sent') : 'api.dn_changed'), $ok ? 'success' : 'error');
-        if (!$kon && !dn_bills_open($sid)) redirect('stall/stock.php');
+        if (!$chat && !$kon && !dn_bills_open($sid)) redirect('stall/stock.php');
     }
     redirect('stall/settings.php');
 }
@@ -22,7 +24,12 @@ render_header(t('nav.settings'), 'ssettings');
 render_stall_bar($me, $stall, 'settings');
 ?>
 <h1 class="page-title">⚙️ <?= e(t('nav.settings')) ?></h1>
-<?php if ($kon): ?><section class="card">
+<?php if ($chat): $aOn = alarm_on($sid); ?><section class="card">
+  <h2 class="gd-head"><span>🚨 <?= e(t('tc.set_h')) ?></span>
+    <form method="post" class="gd-sw"><?= csrf_field() ?><input type="hidden" name="action" value="alarm"><input type="hidden" name="on" value="<?= $aOn ? '0' : '1' ?>"><button class="gd-btn <?= $aOn ? 'on' : 'off' ?>"><i></i><span><?= e(t($aOn ? 'gd.on' : 'gd.off')) ?></span></button></form></h2>
+  <p class="muted small"><?= e(t('tc.set_note')) ?></p>
+</section><?php endif; ?>
+<?php if ($kon && !dn_on($sid)): ?><section class="card">
   <h2 class="gd-head"><span>🍽 <?= e(t('kt.table_set')) ?></span>
     <form method="post" class="gd-sw"><?= csrf_field() ?><input type="hidden" name="action" value="table"><input type="hidden" name="on" value="<?= $on ? '0' : '1' ?>"><button class="gd-btn <?= $on ? 'on' : 'off' ?>"><i></i><span><?= e(t($on ? 'gd.on' : 'gd.off')) ?></span></button></form></h2>
   <p class="muted small"><?= e(t('kt.table_note')) ?></p>
